@@ -6,11 +6,16 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "agent:bare": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/bare-agent.ts",
+    "test": "tsx --conditions=react-server --test 'src/**/*.test.ts'",
+    "typecheck": "next typegen && tsc --noEmit"
   },
   "dependencies": {
     "@ai-sdk/google": "^4.0.128",
+    "@ai-sdk/react": "^4.0.189",
     "@imgly/background-removal": "^1.7.0",
+    "@phosphor-icons/react": "^2.1.10",
     "ai": "^7.0.184",
     "next": "16.4.6",
     "react": "19.3.0",
@@ -26,6 +31,7 @@
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.15",
     "typescript": "^5"
   }
 }

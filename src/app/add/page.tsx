@@ -2,51 +2,52 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowLeft, Camera, Warning } from "@phosphor-icons/react";
 import { cutOut, onWhite, shrinkImage } from "@/lib/image";
-import {
-  CATEGORIES, CUTS, FIT_ON_ME, MATERIALS, PATTERNS, SEASONS, TEXTURES,
-  type TaggedItem,
-} from "@/lib/tag-schema";
+import { CATEGORIES, CUTS, FIT_ON_ME, MATERIALS, PATTERNS, TEXTURES, type TaggedItem } from "@/lib/tag-schema";
+import { FitPicker, Scale, SeasonPicker, Select, TextField } from "@/components/tag-fields";
 
+type Fit = (typeof FIT_ON_ME)[number];
 type Step =
   | { name: "pick" }
   | { name: "working"; label: string; progress?: number }
-  | { name: "review"; tags: TaggedItem; fitOnMe: (typeof FIT_ON_ME)[number] }
-  | { name: "done"; tags: TaggedItem; fitOnMe: string }
+  | { name: "review"; tags: TaggedItem; fitOnMe: Fit }
   | { name: "error"; message: string };
 
+const BG_LABEL = "Removing the background. The first time downloads the model (about 40 MB).";
+
 export default function AddItemPage() {
+  const router = useRouter();
   const [step, setStep] = useState<Step>({ name: "pick" });
+  const [photo, setPhoto] = useState<Blob | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [removeBg, setRemoveBg] = useState(true);
+  const [saving, setSaving] = useState(false);
 
-  // Free the object URL when the preview changes or the page unmounts.
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   async function handleFile(file: File) {
     try {
-      setStep({ name: "working", label: "Shrinking photo…" });
+      setStep({ name: "working", label: "Shrinking the photo" });
       const small = await shrinkImage(file);
 
       let display: Blob = small;
       let forModel: Blob = small;
       if (removeBg) {
-        setStep({ name: "working", label: "Removing background (first time downloads the model)…", progress: 0 });
-        const cutout = await cutOut(small, (p) =>
-          setStep({ name: "working", label: "Removing background (first time downloads the model)…", progress: p }),
-        );
-        display = cutout;
-        forModel = await onWhite(cutout);
+        setStep({ name: "working", label: BG_LABEL, progress: 0 });
+        display = await cutOut(small, (p) => setStep({ name: "working", label: BG_LABEL, progress: p }));
+        forModel = await onWhite(display);
       }
+      setPhoto(display);
       setPreview(URL.createObjectURL(display));
 
-      setStep({ name: "working", label: "Gemini is tagging…" });
+      setStep({ name: "working", label: "Gemini is tagging the item" });
       const body = new FormData();
       body.append("image", forModel, "item.jpg");
       const res = await fetch("/api/tag", { method: "POST", body });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? `Request failed (${res.status})`);
-
       const tags = data.tags as TaggedItem;
       setStep({ name: "review", tags, fitOnMe: tags.fit_on_me_guess });
     } catch (e) {
@@ -54,49 +55,66 @@ export default function AddItemPage() {
     }
   }
 
+  async function save(tags: TaggedItem, fitOnMe: Fit) {
+    if (!photo) return;
+    setSaving(true);
+    try {
+      const body = new FormData();
+      body.append("image", photo, photo.type === "image/png" ? "item.png" : "item.jpg");
+      body.append("tags", JSON.stringify(tags));
+      body.append("fitOnMe", fitOnMe);
+      const res = await fetch("/api/items", { method: "POST", body });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? `Saving failed (${res.status})`);
+      router.push("/wardrobe");
+      router.refresh();
+    } catch (e) {
+      setSaving(false);
+      setStep({ name: "error", message: e instanceof Error ? e.message : String(e) });
+    }
+  }
+
   return (
-    <main className="mx-auto w-full max-w-xl p-4 sm:p-6">
-      <header className="mb-6 flex items-center justify-between">
-        <h1 className="text-xl font-semibold">Add an item</h1>
-        <Link href="/" className="text-sm text-neutral-500 hover:underline">Home</Link>
+    <main className="mx-auto w-full max-w-xl px-4 py-6 md:py-10">
+      <header className="mb-8 flex items-center gap-3">
+        <Link href="/wardrobe" className="btn-ghost px-2.5!" aria-label="Back to wardrobe"><ArrowLeft size={18} /></Link>
+        <h1 className="text-2xl font-semibold tracking-tight">Add an item</h1>
       </header>
 
       {step.name === "pick" && (
-        <section className="space-y-4">
-          <label className="flex h-48 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed border-neutral-300 text-neutral-500 hover:border-neutral-500 dark:border-neutral-700">
-            <span className="text-base font-medium">Take or choose a photo</span>
+        <section className="flex flex-col gap-4">
+          <label className="flex aspect-[4/3] cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-line bg-surface text-muted transition-colors hover:border-ink hover:text-ink">
+            <Camera size={32} />
+            <span className="text-base font-medium text-ink">Take or choose a photo</span>
             <span className="text-sm">One item, laid flat or on a hanger</span>
-            <input
-              type="file"
-              accept="image/*"
-              capture="environment"
-              className="hidden"
-              onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
-            />
+            <input type="file" accept="image/*" capture="environment" className="sr-only"
+              onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])} />
           </label>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={removeBg} onChange={(e) => setRemoveBg(e.target.checked)} />
-            Remove background
+          <label className="flex items-center gap-2 text-sm text-muted">
+            <input type="checkbox" checked={removeBg} onChange={(e) => setRemoveBg(e.target.checked)} className="accent-[var(--accent)]" />
+            Remove the background (runs on your device)
           </label>
         </section>
       )}
 
       {step.name === "working" && (
-        <section className="space-y-3 py-10 text-center">
-          {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview, nothing to optimize */}
-          {preview && <img src={preview} alt="" className="mx-auto max-h-64 object-contain" />}
-          <p className="text-sm text-neutral-500">{step.label}</p>
+        <section className="flex flex-col items-center gap-4 py-8 text-center">
+          {preview
+            // eslint-disable-next-line @next/next/no-img-element -- local blob preview, nothing to optimize
+            ? <img src={preview} alt="" className="max-h-64 rounded-2xl object-contain" />
+            : <div className="aspect-[4/3] w-full animate-pulse rounded-2xl bg-surface" />}
+          <p className="max-w-sm text-sm text-muted">{step.label}</p>
           {step.progress !== undefined && (
-            <div className="mx-auto h-1.5 w-48 overflow-hidden rounded bg-neutral-200 dark:bg-neutral-800">
-              <div className="h-full bg-neutral-800 dark:bg-neutral-200" style={{ width: `${Math.round(step.progress * 100)}%` }} />
+            <div className="h-1 w-48 overflow-hidden rounded-full bg-line">
+              <div className="h-full bg-accent transition-[width]" style={{ width: `${Math.round(step.progress * 100)}%` }} />
             </div>
           )}
         </section>
       )}
 
       {step.name === "error" && (
-        <section className="space-y-4">
-          <p className="rounded-lg bg-red-50 p-3 text-sm text-red-800 dark:bg-red-950 dark:text-red-200">{step.message}</p>
+        <section className="flex flex-col items-start gap-4">
+          <p className="flex gap-2 rounded-2xl bg-warn-soft p-4 text-sm text-warn"><Warning size={18} className="shrink-0" />{step.message}</p>
           <button className="btn" onClick={() => setStep({ name: "pick" })}>Try again</button>
         </section>
       )}
@@ -106,163 +124,78 @@ export default function AddItemPage() {
           preview={preview}
           tags={step.tags}
           fitOnMe={step.fitOnMe}
+          saving={saving}
           onChange={(tags, fitOnMe) => setStep({ name: "review", tags, fitOnMe })}
-          onDone={() => setStep({ name: "done", tags: step.tags, fitOnMe: step.fitOnMe })}
+          onSave={() => save(step.tags, step.fitOnMe)}
         />
-      )}
-
-      {step.name === "done" && (
-        <section className="space-y-4">
-          <p className="text-sm text-neutral-500">
-            Saving to the database comes next. For now, here is exactly what would be stored:
-          </p>
-          <pre className="max-h-96 overflow-auto rounded-lg bg-neutral-100 p-3 text-xs dark:bg-neutral-900">
-            {JSON.stringify({ ...step.tags, fit_on_me: step.fitOnMe }, null, 2)}
-          </pre>
-          <button className="btn" onClick={() => { setPreview(null); setStep({ name: "pick" }); }}>
-            Add another
-          </button>
-        </section>
       )}
     </main>
   );
 }
 
-function Review({
-  preview, tags, fitOnMe, onChange, onDone,
-}: {
+function Review({ preview, tags, fitOnMe, saving, onChange, onSave }: {
   preview: string | null;
   tags: TaggedItem;
-  fitOnMe: (typeof FIT_ON_ME)[number];
-  onChange: (tags: TaggedItem, fitOnMe: (typeof FIT_ON_ME)[number]) => void;
-  onDone: () => void;
+  fitOnMe: Fit;
+  saving: boolean;
+  onChange: (tags: TaggedItem, fitOnMe: Fit) => void;
+  onSave: () => void;
 }) {
   const set = <K extends keyof TaggedItem>(key: K, value: TaggedItem[K]) => onChange({ ...tags, [key]: value }, fitOnMe);
   const unsure = (field: string) => tags.uncertain_fields.includes(field);
 
   return (
-    <section className="space-y-6">
-      <div className="flex gap-4">
+    <section className="flex flex-col gap-8">
+      <div className="grid grid-cols-[8rem_1fr] gap-4">
         {/* eslint-disable-next-line @next/next/no-img-element -- local blob preview, nothing to optimize */}
-        {preview && <img src={preview} alt="" className="h-40 w-32 rounded-lg bg-neutral-100 object-contain dark:bg-neutral-900" />}
-        <div className="space-y-2">
+        {preview && <img src={preview} alt="" className="aspect-[3/4] w-full rounded-2xl bg-surface object-contain" />}
+        <div className="flex flex-col gap-2">
           <p className="text-lg font-medium capitalize">{tags.colors[0]?.name} {tags.subcategory}</p>
           <div className="flex gap-1.5">
             {tags.colors.map((c) => (
-              <span key={c.hex + c.role} title={`${c.name} (${c.role}) ${c.hex}`}
-                className="h-6 w-6 rounded-full border border-neutral-300" style={{ background: c.hex }} />
+              <span key={c.hex + c.role} title={`${c.name}, ${c.role}`} className="h-5 w-5 rounded-full shadow-[0_0_0_1px_var(--line)]" style={{ background: c.hex }} />
             ))}
           </div>
-          <p className="text-sm text-neutral-500">{tags.description}</p>
+          <p className="text-sm leading-relaxed text-muted">{tags.description}</p>
         </div>
       </div>
 
-      {/* The one tap that matters most: the photo shows the cut, only you know the fit. */}
-      <div className="space-y-2">
-        <p className="text-sm font-medium">How does it fit <em>you</em>?</p>
-        <div className="grid grid-cols-4 gap-2">
-          {FIT_ON_ME.map((f) => (
-            <button key={f} onClick={() => onChange(tags, f)}
-              className={`rounded-lg border px-2 py-2 text-sm capitalize ${f === fitOnMe
-                ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-black"
-                : "border-neutral-300 dark:border-neutral-700"}`}>
-              {f}
-            </button>
-          ))}
-        </div>
-        <p className="text-xs text-neutral-500">Pre-filled with Gemini&apos;s guess ({tags.fit_on_me_guess}).</p>
-      </div>
+      <FitPicker value={fitOnMe} guess={tags.fit_on_me_guess} onChange={(f) => onChange(tags, f)} />
 
       {tags.uncertain_fields.length > 0 && (
-        <p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        <p className="rounded-2xl bg-warn-soft p-4 text-sm text-warn">
           Gemini wasn&apos;t sure about: {tags.uncertain_fields.join(", ")}. Check those first.
         </p>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Select label="Category" value={tags.category} options={CATEGORIES} warn={unsure("category")} onChange={(v) => set("category", v)} />
-        <Text label="Type" value={tags.subcategory} warn={unsure("subcategory")} onChange={(v) => set("subcategory", v)} />
+        <TextField label="Type" value={tags.subcategory} warn={unsure("subcategory")} onChange={(v) => set("subcategory", v)} />
         <Select label="Cut" value={tags.cut} options={CUTS} warn={unsure("cut")} onChange={(v) => set("cut", v)} />
         <Select label="Material" value={tags.material} options={MATERIALS} warn={unsure("material")} onChange={(v) => set("material", v)} />
         <Select label="Pattern" value={tags.pattern} options={PATTERNS} warn={unsure("pattern")} onChange={(v) => set("pattern", v)} />
         <Select label="Texture" value={tags.texture} options={TEXTURES} warn={unsure("texture")} onChange={(v) => set("texture", v)} />
-        <Scale label="Formality" value={tags.formality} warn={unsure("formality")} onChange={(v) => set("formality", v)} />
-        <Scale label="Warmth" value={tags.warmth} warn={unsure("warmth")} onChange={(v) => set("warmth", v)} />
+        <Scale label="Formality" value={tags.formality} hint={["gym", "black tie"]} warn={unsure("formality")} onChange={(v) => set("formality", v)} />
+        <Scale label="Warmth" value={tags.warmth} hint={["summer", "deep winter"]} warn={unsure("warmth")} onChange={(v) => set("warmth", v)} />
       </div>
 
-      <div className="space-y-1">
-        <p className="text-xs font-medium text-neutral-500">Seasons</p>
-        <div className="flex gap-2">
-          {SEASONS.map((s) => {
-            const on = tags.seasons.includes(s);
-            return (
-              <button key={s} onClick={() => set("seasons", on ? tags.seasons.filter((x) => x !== s) : [...tags.seasons, s])}
-                className={`rounded-full border px-3 py-1 text-sm capitalize ${on ? "border-neutral-900 dark:border-white" : "border-neutral-300 text-neutral-400 dark:border-neutral-700"}`}>
-                {s}
-              </button>
-            );
-          })}
-        </div>
-      </div>
+      <SeasonPicker value={tags.seasons} onChange={(v) => set("seasons", v)} />
 
       {Object.keys(tags.attributes).length > 0 && (
-        <div className="space-y-1">
-          <p className="text-xs font-medium text-neutral-500">Details</p>
-          <p className="text-sm">
-            {Object.entries(tags.attributes).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(" · ")}
-          </p>
+        <div className="flex flex-col gap-1.5">
+          <span className="label">Details</span>
+          <p className="text-sm">{Object.entries(tags.attributes).map(([k, v]) => `${k.replace(/_/g, " ")}: ${v}`).join(", ")}</p>
         </div>
       )}
 
-      <label className="block space-y-1">
-        <span className="text-xs font-medium text-neutral-500">Description</span>
-        <textarea value={tags.description} onChange={(e) => set("description", e.target.value)} rows={3}
-          className="w-full rounded-lg border border-neutral-300 bg-transparent p-2 text-sm dark:border-neutral-700" />
+      <label className="flex flex-col gap-1.5">
+        <span className="label">Description</span>
+        <textarea value={tags.description} onChange={(e) => set("description", e.target.value)} rows={3} className="field leading-relaxed" />
       </label>
 
-      <button className="btn w-full" onClick={onDone}>Looks good</button>
+      <button className="btn w-full" onClick={onSave} disabled={saving || tags.seasons.length === 0}>
+        {saving ? "Saving" : "Save to wardrobe"}
+      </button>
     </section>
-  );
-}
-
-function Select<T extends string>({ label, value, options, warn, onChange }: {
-  label: string; value: T; options: readonly T[]; warn?: boolean; onChange: (v: T) => void;
-}) {
-  return (
-    <label className="space-y-1">
-      <span className={`text-xs font-medium ${warn ? "text-amber-600" : "text-neutral-500"}`}>{label}{warn && " ?"}</span>
-      <select value={value} onChange={(e) => onChange(e.target.value as T)}
-        className="w-full rounded-lg border border-neutral-300 bg-transparent p-2 text-sm capitalize dark:border-neutral-700">
-        {options.map((o) => <option key={o} value={o}>{o.replace(/_/g, " ")}</option>)}
-      </select>
-    </label>
-  );
-}
-
-function Text({ label, value, warn, onChange }: { label: string; value: string; warn?: boolean; onChange: (v: string) => void }) {
-  return (
-    <label className="space-y-1">
-      <span className={`text-xs font-medium ${warn ? "text-amber-600" : "text-neutral-500"}`}>{label}{warn && " ?"}</span>
-      <input value={value} onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-lg border border-neutral-300 bg-transparent p-2 text-sm dark:border-neutral-700" />
-    </label>
-  );
-}
-
-function Scale({ label, value, warn, onChange }: { label: string; value: number; warn?: boolean; onChange: (v: number) => void }) {
-  return (
-    <div className="space-y-1">
-      <span className={`text-xs font-medium ${warn ? "text-amber-600" : "text-neutral-500"}`}>{label}{warn && " ?"}</span>
-      <div className="flex gap-1">
-        {[1, 2, 3, 4, 5].map((n) => (
-          <button key={n} onClick={() => onChange(n)}
-            className={`h-9 flex-1 rounded-md border text-sm ${n === value
-              ? "border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-black"
-              : "border-neutral-300 dark:border-neutral-700"}`}>
-            {n}
-          </button>
-        ))}
-      </div>
-    </div>
   );
 }

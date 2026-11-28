@@ -1,11 +1,7 @@
 import "server-only";
 import { generateText, Output } from "ai";
-import { google } from "@ai-sdk/google";
-import { itemTagsSchema, NEUTRAL_COLORS, type ItemTags, type TaggedItem } from "./tag-schema";
-
-// Pick a model your Gemini free tier allows (check aistudio.google.com).
-// Flash models are fast, cheap and good enough for tagging.
-const MODEL = process.env.GEMINI_MODEL ?? "gemini-3.8-flash";
+import { visionModel } from "@/lib/ai/models";
+import { itemTagsSchema, type ItemTags, type TaggedItem } from "./tag-schema";
 
 const INSTRUCTIONS = `You are tagging one clothing item for a personal wardrobe app.
 
@@ -19,9 +15,9 @@ Rules:
 
 export async function tagItem(image: Uint8Array, mediaType: string): Promise<TaggedItem> {
   const { output } = await generateText({
-    model: google(MODEL),
+    model: visionModel(),
     output: Output.object({ name: "item_tags", schema: itemTagsSchema }),
-    system: INSTRUCTIONS,
+    instructions: INSTRUCTIONS,
     messages: [
       {
         role: "user",
@@ -58,8 +54,4 @@ function normalize(tags: ItemTags): TaggedItem {
 function cleanHex(hex: string): string {
   const m = hex.trim().match(/^#?([0-9a-f]{6})$/i);
   return m ? `#${m[1].toLowerCase()}` : "#000000";
-}
-
-export function isNeutral(colorName: string): boolean {
-  return NEUTRAL_COLORS.includes(colorName);
 }

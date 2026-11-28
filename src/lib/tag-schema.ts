@@ -119,3 +119,8 @@ export type ItemTags = z.infer<typeof itemTagsSchema>;
 export type TaggedItem = Omit<ItemTags, "attributes"> & {
   attributes: Record<string, string>;
 };
+
+/** Validates tags coming back from the browser (after the user edited them). */
+export const storedTagsSchema = itemTagsSchema.extend({
+  attributes: z.record(z.string(), z.string()),
+});
