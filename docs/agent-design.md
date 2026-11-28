@@ -450,3 +450,28 @@ A product photo shows the garment's **cut**, not how it **fits the user's body**
 - `evaluate_outfit` and the silhouette methods use `fit_on_me`, not `cut`.
 - Helpers: size label vs usual size improves the model's guess; a "fit looks off" rating chip flags combos that don't sit right; body profile in context helps the agent reason about cuts.
 - **On-body photos: deferred.** Most accurate, but Gemini free tier may use uploads for training. If added later: crop faces, or only on a paid tier / local model.
+
+## Build notes: steps 2, 3, 5, 6 (2026-11-28)
+
+What got built, and the decisions made along the way. How to run it is in the README.
+
+**Storage first, behind an interface.** Every page and tool talks to a `Store` interface. For now it is a local JSON file (`.data/`), so everything can be tested before the Neon account exists. Step 1 swaps the implementation, nothing else changes. Embeddings are compared in plain JS (cosine) for now: with a few hundred rows that takes microseconds. pgvector comes with Neon.
+
+**Step 2, wardrobe.** Statuses: available, laundry, lent, repair, stored, retired. Only `available` items reach the agent. "Laundry done" is one button that puts everything back. The app never moves things to laundry by itself (decision from Q4): later the agent can only *suggest* it.
+
+**Step 3, references.** One screenshot can hold several outfits (a carousel, two people): the vision model returns a list, and each outfit becomes its own reference with its own embedding. The prompt tells it to ignore app UI, never describe faces or bodies, and name no brands. Near-duplicates (cosine at least 0.95, the same post saved twice) are skipped. Item and reference embeddings use the same model and the same text style, so "find inspo for this jacket" is a plain similarity search (`similar_to_item`).
+
+**Step 5, bare loop.** `src/lib/agent/bare-loop.ts` is the loop with nothing hidden: call the model, if it asked for tools run them and send the results back, repeat until it answers. Two tools: `get_wardrobe`, `get_weather`. Read it before `stylist/agent.ts`: it is the same loop.
+
+**Step 6, stylist v1.**
+- *Context code builds* (Q3 decisions): style line, body notes, today's date, season, weather, the wardrobe pool as compact one-line items, a category summary with gaps, the last 10 suggestions (for the loose repeat rule).
+- *Wardrobe pool:* available and in season. If fewer than 12 items match the season, it falls back to everything available so a small wardrobe never starves the agent.
+- *Tools:* `search_references` (hybrid: filters + similarity, returns a hint when empty) and `propose_outfit` (one call per outfit, saved, rendered as a card).
+- *Generate, then verify:* `propose_outfit` rejects unknown ids, unavailable items, duplicates, two bottoms, two pairs of shoes, no top or bottom. The error goes back to the agent, which fixes the outfit and calls again. The UI shows "Fixing an outfit" instead of the broken one. The playbook checks (`evaluate_outfit`) are step 7.
+- *Step limit:* 12 steps. On the last one tools are switched off and the agent is told to wrap up with what it has (partial results, Q6).
+- *Follow-ups:* "swap the shoes" makes a new card with `replaces` pointing to the old one. The old card is dimmed instead of counted as a 4th option.
+- *Variety:* comes from the recent-suggestions list in the context and from the prompt asking for a different method pair per option, not from temperature (Q5).
+
+**Not tested yet:** every call to Gemini (tagging, reference extraction, embeddings, both agents) needs the API key. The rest is covered by `npm test` and was smoke-tested without a key: pages render, APIs validate input, the stylist route returns the missing-key error.
+
+**Next:** step 1 (Neon store), step 4 (ratings good/bad/nuance on outfit cards), step 7 (evaluate_outfit with the playbook checks), then taste profile updates.
