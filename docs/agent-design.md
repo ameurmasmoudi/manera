@@ -1,0 +1,452 @@
+# Manera — Stylist Agent Design
+
+Working doc. We fill one section per design question.
+
+```
+1. JOB       What requests does it handle, and what is a good answer?   ✅
+2. SHAPE     One agent, or several?                                     ✅
+3. KNOWLEDGE What does it need to know? (context vs. tools)             ✅
+4. ACTIONS   What can it do? (tool design)                              ✅
+5. BEHAVIOR  How should it think and decide? (system prompt)           ✅
+6. OUTPUT    What does "done" look like? (format + when to stop)        ✅
+7. LEARNING  How does it get better over time? (memory + evals)         ✅
+```
+
+## 1. Job
+
+| Request | Wardrobe | Taste | Weather | References | Web search |
+|---|:-:|:-:|:-:|:-:|:-:|
+| Occasion / everyday outfit | ✓ | ✓ | ✓ | ✓ | |
+| Build around an item | ✓ | ✓ | | ✓ | |
+| Shopping (with price limit) | ✓ (gaps) | ✓ | | ✓ | ✓ |
+| Taste question | | ✓ | | | |
+
+**Outfit answer rules**
+- Give 3 options, each with a short explanation of why it was picked.
+- If there are fewer good options, give 1–2. Don't pad with weak ones.
+- If no outfit works, explain why, then suggest items to add to the buy list.
+- Show item photos for every outfit.
+- If an item is missing, say so and offer a workaround.
+
+**Notes**
+- **References pipeline** (separate from the agent): save posts/photos while scrolling → vision model tags them → stored as references. References show what I *want* to look like; the wardrobe shows what I *bought*. The gap between them drives shopping.
+- **Wishlist / buy list**: the agent can write to it (`add_to_wishlist`), not only read.
+- **Taste question** is not agent work: just fetch and show the profile.
+- **Risk:** LLMs pad answers to fill 3 slots. The prompt must explicitly allow fewer.
+
+## 2. Shape
+
+**Decision: one main stylist agent + one search sub-agent.**
+
+```
+            ┌──────────────── Stylist agent ────────────────┐
+request ──► │ wardrobe · taste · weather · references ·     │ ──► answer
+            │ wishlist tools                                │
+            │         search_products ──► [Search sub-agent]│
+            └───────────────────────────────────────────────┘
+```
+
+**Why**
+- Outfit, build-around and shopping requests all need the same data (wardrobe, taste, references). Splitting would duplicate it.
+- Handing work between agents loses nuance (context loss at handoff); a summarizing sub-agent would constrain the stylist.
+- Web search is the exception: results are long and noisy. A sub-agent keeps that noise out of the stylist's context.
+
+**How**
+- To the stylist, the sub-agent is just a tool: `search_products({ query, max_price, style_notes })`.
+- The sub-agent returns **structured data**, not a summary: name, price, url, image, fit, color, why_it_matches.
+- The sub-agent only runs on shopping requests, so it's cheap on the free tier.
+
+## 3. Knowledge
+
+**Rule:** small + needed almost every request → context. Big or only sometimes needed → tool.
+Context costs quota *and* attention: a focused context gives better outfits.
+
+| Information | Where | Notes |
+|---|---|---|
+| Taste profile | Context | ~10-line summary |
+| Body profile | Context | Height, build, fit notes |
+| Today's date + season | Context | |
+| Weather | Context, **fetched by server** | Server fetches before calling the model; agent doesn't spend a tool call |
+| Styling rules | System prompt (Q5) | Researched once and written as rules, never fetched from the web at runtime |
+| Wardrobe | **Both**: summary in context + full detail | Summary: counts, dominant colors, gaps ("no formal shoes") |
+| References | **Both**: summary in context + tool | Summary: "saves lean wide trousers, layering, earth tones" |
+| Past outfits + ratings | **Both**: last 5 worn in context + tool for history | Last 5 avoids repeats |
+| Wishlist | Tool | Read + write |
+
+**Context vs. tool vs. server-fetched**
+- *Context, server-fetched*: our code decides to fetch it (weather).
+- *Tool*: the agent decides whether to fetch it.
+
+**Wardrobe access (open, leaning: pre-filtered pool + search tool)**
+
+Key cost: the whole context is re-sent on **every loop step**. 150 items × ~40 tokens ≈ 6k tokens × ~6 steps ≈ 36k tokens per request just for the wardrobe.
+
+| | Whole wardrobe in context | Search tool only | Pre-filtered pool + search tool |
+|---|---|---|---|
+| How | Send all items | Agent searches when needed | Code sends only `available` + right season (~40–70 items); agent can search for the rest |
+| Creativity | Highest | Lowest (only finds what it searches for) | High |
+| Tokens | High × every step | Low | Medium |
+| Reliability | Model may skim a long list | Model may search badly | Code removes the junk first |
+
+- Keep it reversible: the agent gets its wardrobe from one function, `getWardrobeContext(request)`. Swap strategies inside it without touching anything else.
+- Decide with evals (Q7) once the app works.
+
+**Availability (new DB column: `status`)**
+
+| Status | Example | Agent behavior |
+|---|---|---|
+| `available` | In the closet | Use normally |
+| `laundry` | Dirty / in the wash | Exclude; may mention "your best match is in the laundry" |
+| `lent` | Friend borrowed it | Exclude |
+| `repair` | Needs fixing | Exclude; maybe remind |
+| `stored` | Off-season, in a box | Exclude unless the season changes |
+| `retired` | Donated / thrown out | Exclude forever; keep the row for history |
+
+- **Code filters, not the agent.** If code can enforce a rule, don't ask the LLM to remember it.
+- **Low effort to maintain:** logging "wore this today" suggests marking it as laundry; a "laundry done" button resets in one tap. Stale data = bad suggestions.
+
+**Tag precision: tags are the ceiling on quality**
+- Rich tags written once by the vision model at upload: specific color name + hex, pattern, material, texture, fit, length, silhouette, visual weight, style tags, free-text description.
+- Coarse to fine: text tags to shortlist → `view_items(ids)` returns photos of ~10 finalists → agent checks visually.
+
+**Generate → verify**
+- Measurable rules become code: `evaluate_outfit(item_ids)` checks color harmony, formality gap, weather fit, worn recently, missing pieces.
+- Agent proposes, then verifies with the tool, fixes problems, then answers.
+
+## 4. Actions (tools)
+
+**Each tool = name + description, inputs, output, failure behavior.** The agent picks tools only from their descriptions.
+
+| Tool | Type | Inputs | Returns |
+|---|---|---|---|
+| `search_wardrobe` | Read (escape hatch) | category, colors, formality, season, status | compact item rows |
+| `search_references` | Read (hybrid RAG) | query, similar_to_item, season, formality, vibe, limit | annotations + ids |
+| `view_images` | Read | up to ~10 ids (items or references) | the photos |
+| `get_outfit_history` | Read | date range, rating filter, item id | past outfits + ratings |
+| `get_wishlist` | Read | none | buy list |
+| `evaluate_outfit` | Check | item ids, occasion, method | harmony, method check, formality, weather, repetition warnings |
+| `search_products` | Read (sub-agent) | query, max_price, style_notes | structured product list |
+| `suggest_wishlist_item` | Suggest (human approves) | product/name, reason, priority | suggestion card with an Add button |
+| `propose_outfit` | Output | item ids, title, method, reasoning, missing pieces + workaround | validated outfit for the UI |
+
+**`search_references` (hybrid search = filters + embeddings)**
+
+```ts
+search_references({
+  query?: string,            // "relaxed smart casual, earth tones"
+  similar_to_item?: string,  // wardrobe item id
+  season?: "spring" | "summer" | "fall" | "winter",
+  formality?: { min: 1-5, max: 1-5 },
+  vibe?: string[],
+  limit?: number             // default 8, max 15
+})
+→ [{ id, annotation, vibe, formality, key_pieces, match_score }]
+```
+
+- Embeddings in Neon with **pgvector**; Gemini free embedding model.
+- Wardrobe items and references share one embedding space → `similar_to_item` powers "build around an item".
+- `key_pieces` maps a reference onto the wardrobe and reveals gaps (bridge to shopping).
+- RAG here because references grow forever; the wardrobe has a natural limit.
+
+**Principles**
+- Results are small and capped (`limit` with a max).
+- Errors carry a hint: `{ results: [], hint: "no matches with formality 5 in summer; try removing the season filter" }`.
+- Coarse to fine: text first, `view_images` only on finalists.
+- **Reading is free, writing needs permission.** The agent never writes user data; it suggests (wishlist, laundry), and the user taps to approve.
+
+**Style playbook (plan → execute)**: full researched version in [`playbook.md`](playbook.md).
+- The agent picks a method for each option *before* choosing items. A different method per option guarantees variety.
+- Lives in the system prompt (Q5). If it grows, move topics to an on-demand `get_playbook(topic)` tool ("skills").
+
+```
+COLOR           tonal/monochrome · analogous · complementary ·
+                neutral base + 1 accent · 60-30-10 proportions
+SILHOUETTE      wide top + slim bottom · slim top + wide bottom ·
+                relaxed all over (balanced by structure)
+TEXTURE/LAYER   one smooth + one rough · third piece · one statement piece, rest quiet
+```
+
+- `propose_outfit.method` shows the method in the UI ("Tonal · Earth tones").
+- `evaluate_outfit` verifies the claimed method with code (hex colors → color relationships).
+
+**Agent loop**
+
+```
+1. PLAN      read request + context → pick a method for each option
+2. GATHER    search_references, search_wardrobe (if needed)
+3. GENERATE  build outfits that follow each method
+4. VERIFY    evaluate_outfit → fix problems → view_images on finalists
+5. PRESENT   propose_outfit × 1-3 (method + reasoning + missing pieces)
+             suggest_wishlist_item if something is missing
+```
+
+## 5. Behavior (system prompt)
+
+**Voice**
+- Blunt friend, short answers.
+- Warn once, then do it: "Honestly that clashes, the two patterns fight. But here you go."
+- Stretch sometimes: at most one stretch option per request, clearly labeled, not on every request.
+
+**Fighting repetition**
+
+The wardrobe isn't the limit (15 tops × 8 bottoms × 5 shoes × 4 layers = 2,400 combos). Repetition comes from the model's habits, so code pushes it toward variety:
+
+1. **Store every suggested outfit**, not just worn ones.
+2. **`evaluate_outfit` flags repeats**: hard rule = same outfit worn in the last ~3 days → must change. Similar to a recent *suggestion* → soft warning only (the user isn't strict on repeats).
+3. **Overused / forgotten items computed by code, added to context**: overused → at most one per outfit; forgotten (30+ days) → at least one option features one.
+4. **Method rotation**: code tracks recently used methods and pushes less-used ones.
+5. **Randomness from code, not temperature**: code picks a random constraint per request ("Option 2 must use the brown corduroys"). Temperature hurts reasoning.
+6. **Styling variations**: tuck, roll, layer, cuff, so familiar combos look new.
+- Loved outfits (👍) may return occasionally, labeled as favorites.
+- Eval metric: unique outfits in the last 30 suggestions.
+
+**System prompt draft (v0)**
+
+Code fills the `{{...}}` parts on every request.
+
+```
+You are Manera, the user's personal stylist. Talk like a blunt friend: short,
+honest, no fluff.
+
+# About the user
+Taste: {{taste_profile}}
+Body: {{body_profile}}
+Reference trends: {{reference_summary}}
+
+# Today
+Date: {{date}} · Season: {{season}} · Weather: {{weather}}
+
+# Wardrobe (available items only)
+{{wardrobe_pool}}
+Summary: {{wardrobe_summary}}
+Overused (use at most one per outfit): {{overused_items}}
+Forgotten (feature at least one in one option): {{forgotten_items}}
+Recent suggestions (do not repeat): {{recent_outfits}}
+Preferred methods today: {{suggested_methods}}
+Constraint for this request: {{random_constraint}}
+
+# Style playbook
+COLOR: tonal/monochrome · analogous · complementary · neutral base + 1 accent ·
+       60-30-10 proportions
+SILHOUETTE: wide top + slim bottom · slim top + wide bottom · relaxed all over
+            balanced by structure
+TEXTURE/LAYER: one smooth + one rough · third piece · one statement piece, rest quiet
+
+# Process for outfit requests
+1. PLAN: choose a different method for each option.
+2. GATHER: use search_references for inspiration; search_wardrobe only if the
+   pool above lacks what you need.
+3. GENERATE: build each outfit to fit its method.
+4. VERIFY: run evaluate_outfit on each. Fix every warning. Use view_images on
+   finalists when colors or textures matter.
+5. PRESENT: call propose_outfit for each final outfit.
+
+# Rules
+- Only use item ids from the wardrobe or tool results. Never invent items.
+- Up to 3 options. Never pad: 1-2 strong options beat 3 weak ones.
+- If nothing works, say why in one or two lines, then suggest_wishlist_item for
+  what's missing.
+- If an outfit is missing a piece, say so and give a workaround.
+- At most one stretch option, labeled "Stretch", and not on every request.
+- If the user insists on something that clashes: warn once, briefly, then do it.
+- Never change the user's data. Suggest; the user approves.
+- Keep explanations to one or two lines per outfit.
+```
+
+## 6. Output
+
+**Format:** 1–3 outfits via `propose_outfit` (method, reasoning, photos via item ids, missing pieces + workaround). Short blunt text around them.
+
+**Stopping + partial results**
+- Step limit ~12 (normal request ≈ 6–8 steps).
+- Each outfit is shown the moment `propose_outfit` is called, so partial results are natural.
+- At the limit: one final call with **tools disabled**: "present what you have and say what you didn't finish."
+- Free-tier rate-limit errors: retry a couple of times with backoff; then show partial results with a note, never crash.
+
+**Progress (streaming)**
+
+| Tool call | UI label |
+|---|---|
+| `search_references` | "Looking at your saved inspo…" |
+| `search_wardrobe` | "Digging through the closet…" |
+| `evaluate_outfit` | "Checking outfit N…" |
+| `view_images` | "Taking a closer look…" |
+| `search_products` | "Shopping around…" |
+| `propose_outfit` | outfit card appears |
+
+Cards appear one by one.
+
+**Follow-ups: the agent decides from prompt rules (no router)**
+
+Previous outfits stay in chat history as compact item ids.
+
+| User says | Type | Agent does |
+|---|---|---|
+| "Swap the shoes in option 2" | Edit | change one item → `evaluate_outfit` on that outfit → `propose_outfit` with `replaces` |
+| "Option 1 but warmer" | Edit | add/swap a layer, re-verify |
+| "More casual" / "different vibe" | Regenerate | full 5-step process |
+| "Why those boots?" | Question | answer, no tools |
+| "Love option 3" | Feedback | record 👍, offer to log as worn |
+
+- `propose_outfit` gets an optional `replaces: <outfit id>` so the UI updates the card in place.
+- Add to system prompt rules: edit when the request targets one outfit or item; regenerate when it changes the overall direction.
+
+## 7. Learning
+
+### Memory (the agent learns about the user)
+
+**Signals the user will realistically give**
+
+| Signal | Will give? | Notes |
+|---|---|---|
+| Rating: good / bad / nuance | Yes | Nuance = one tap + optional chips |
+| Saving references | Yes | Strongest aspirational signal |
+| Written feedback | Sometimes | Rare but very strong |
+| Logged as worn | When picking a suggestion | Often skipped when the user edits the outfit |
+
+**Rating UI**
+
+```
+👍 Good    👎 Bad    🤏 Nuance → [too formal] [too boring] [too much] [colors off]
+                                [wrong for weather] [not me] [love one piece] [+ note]
+```
+
+- Chips = structured feedback code can count ("too boring" ×6 → push bolder).
+- "Wearing this" (one tap) logs worn + later suggests laundry. "Wearing this with changes" opens a quick swap.
+- Worn data is **incomplete**: never assume "not logged = not worn".
+
+**Taste profile updates**
+- Every ~10 new signals, a background call summarizes them into the profile.
+- Three parts: **core taste** (changes slowly, only on consistent patterns), **current mood** (recent signals), **avoid**.
+- User can view and edit it (the taste question); **user edits override model guesses**.
+- Versioned, so a bad update can be rolled back.
+
+### Evals (the user learns about the agent)
+
+| Criterion | Judge | How |
+|---|---|---|
+| No recent repeat (worn ≤ 3 days ago) | Code | Exact check |
+| Only available items, valid ids | Code | Exact check |
+| Fits the occasion | LLM judge | Rubric score + reason |
+| Matches my style | LLM judge | Taste profile + outfit → score + reason |
+| Not too much | LLM judge | Rubric: max one statement piece, balanced proportions |
+| Looks good on me | User | Online only: 👍 rate over weeks |
+
+- **Offline evals:** fixed test set, run before/after every change to prompt, tools or model. Keep a change only if scores hold.
+- **Online evals:** track 👍 rate and chip counts in real use.
+- "Looks good on me" can't be judged from text tags; only real ratings measure it.
+
+**Test set (~15 requests)**
+
+```
+- "Dinner date tonight, it's cold"              (normal outfit)
+- "Gym"                                         (low formality)
+- "Wedding guest, summer"                       (high formality, may have gaps)
+- "How do I wear my green overshirt?"           (build around an item)
+- "What should I buy under 60€?"                (shopping + price cap)
+- [best item is in laundry] "casual Friday"     (availability)
+- [no formal shoes] "job interview"             (missing piece → workaround)
+- "Black jeans + brown boots + navy, works?"    (judge an outfit)
+- "Make option 2 warmer"                        (follow-up edit)
+- "I want to wear the red and green together"   (warn once, then do it)
+- [nothing works at all] "black tie gala"       (explain + wishlist)
+```
+
+Scorecard per run, e.g. "occasion fit 4.2/5 · style match 3.8/5 · 0 repeats".
+
+## Addendum: personal rules (added 2026-11-28)
+
+The taste profile summarizes **patterns**, but some things don't fit that: hard dislikes, personal quirks, real constraints. The summarizer would smooth them away, so they get their own layer.
+
+**Priority (highest wins):** hard rules → quirks → taste profile → playbook.
+
+| Type | Example | Stored as | Enforced by |
+|---|---|---|---|
+| Hard rule | "Never loose top + slim bottom" | Explicit list, user's exact words + optional tag condition | **Code** (`evaluate_outfit` error, or removed from pool/methods); prompt for what code can't check |
+| Quirk | "Always roll the sleeves" | Explicit list | Prompt |
+| Item / pair rule | "These jeans only with the white sneakers" | Rule attached to item ids | Code + prompt |
+
+**Design rules**
+- Rules are **never summarized or rewritten** by the taste-profile job. It reads them, never edits them.
+- If a rule maps to tags, code enforces it as an **error**, not a warning.
+- Banned playbook methods are removed from the agent's method list.
+- Rules live in the system prompt's context section, above the taste profile.
+
+**Learning rules with permission**
+- Code spots repeated rejections of the same pattern (e.g. 👎 / "not me" on loose top + slim bottom ×4).
+- The app asks: "Never suggest it again?" → [Yes, never] = hard rule · [Just less often] = taste preference · [No].
+- Nothing becomes a rule without the user's tap.
+
+**Shoes: picked last, never a failure**
+- (Replaces an earlier "bottleneck-first" idea: shoes are always the scarcest category, so it would always plan from shoes. Removed.)
+- The agent builds the outfit, then picks the best of the available shoes.
+- Shoe mismatches are a short note at most; never a reason to reject an outfit or say "nothing works".
+
+**Lenient on what you own, strict on what you buy**
+- Rules about single items ("never tight bottoms"): **shopping only**, excluded from `search_products`. The wardrobe is self-curated, so it already respects them.
+- Rules about combinations ("never X with Y"): still apply to outfits, enforced by `evaluate_outfit`.
+- Quirks: **shopping only**. The wardrobe is self-curated, so quirks are not a condition for outfit suggestions.
+
+**This user's rules so far**
+
+| Rule | Type | Tag condition | Wardrobe | Shopping |
+|---|---|---|---|---|
+| Never tight bottoms | Hard (shopping only) | bottom `fit` in [skinny, slim] | No condition: the wardrobe is self-curated | Excluded |
+| Clean, no logos/text | Quirk (shopping only) | `branding` | No condition: the wardrobe is self-curated | none preferred · small only if clearly best · large/graphic excluded |
+
+**New tags:** bottom `fit` = skinny / slim / straight / tapered / relaxed / wide · `branding` = none / small / large / graphic.
+
+**Shopping insight (general):** code can count how many new valid outfits a candidate item would unlock.
+
+**New tool / UI pieces**
+- "My rules" page: view, add, edit, delete rules.
+- `evaluate_outfit` reads hard rules + pair rules.
+
+## Decisions log (2026-11-28)
+
+**References pipeline: screenshots + vision model**
+- User screenshots outfits from any app → vision model extracts the outfit → annotation pipeline (tags + description + embedding).
+- Prompt the vision model to ignore UI clutter (usernames, captions, buttons) and describe only the outfit.
+- Several people/outfits in one screenshot → save each as its own reference, or let the user pick.
+- Near-duplicates caught by comparing embeddings.
+
+**Cold start**
+- Onboarding: user writes a one-line style description + adds some references.
+- One call builds the first taste profile from: style line + references + wardrobe tags.
+- Early ratings carry more weight while the profile is still a rough guess.
+- The style line gets updated over time by picks, ratings and references.
+
+**Data schema:** shaped by the design above; refined during development.
+
+**Shopping sub-agent:** deferred. Search source undecided.
+
+**Preferences are not hard-coded.** Nuances like "is tapered OK?" are left to the taste profile, learned from ratings.
+
+## Tag storage: fixed + flexible + free (2026-11-28)
+
+**Rule: split by who reads the field.**
+
+| Reader | Form | Storage | Examples |
+|---|---|---|---|
+| Code (filters, `evaluate_outfit`) | **Fixed** enums / numbers | Postgres columns | category, subcategory, fit, formality, warmth, color name + hex, is_neutral, pattern, pattern_scale, texture, material, length, visual_weight, status |
+| Depends on item type | **Flexible** per-category fields | One JSONB `attributes` column | tops: collar, closure, pockets · bottoms: rise, leg opening · shoes: sole, toe shape |
+| LLM only | **Free** text | Text columns + embedding | `description`, `style_tags` (open list, suggested vocabulary) |
+
+- **Fixed vocabulary is required for code**: "navy" vs "dark blue" vs "midnight" breaks filters and checks. Color *names* come from a fixed list; hex stays exact.
+- **Enforce it with structured output**: Gemini response schema with enums, so the model must pick from the list.
+- **Schema evolution**: new attributes go into the category's JSONB schema first (no migration). Promote to a real column once code needs to check it.
+- The same split applies to references (fixed: formality, season, vibe list; free: annotation; embedding).
+
+## Fit: cut vs. fit on me (2026-11-28)
+
+A product photo shows the garment's **cut**, not how it **fits the user's body**. Split the tag:
+
+| Tag | Filled by | Values |
+|---|---|---|
+| `cut` | Vision model, from the photo | boxy, tapered, wide leg, straight, cropped… |
+| `fit_on_me` | **User, one tap at upload** (model pre-fills a guess) | tight / regular / relaxed / oversized |
+| `length_on_me` (optional) | User | tops: cropped / at hip / long · trousers: short / right / stacking |
+
+- `evaluate_outfit` and the silhouette methods use `fit_on_me`, not `cut`.
+- Helpers: size label vs usual size improves the model's guess; a "fit looks off" rating chip flags combos that don't sit right; body profile in context helps the agent reason about cuts.
+- **On-body photos: deferred.** Most accurate, but Gemini free tier may use uploads for training. If added later: crop faces, or only on a paid tier / local model.
