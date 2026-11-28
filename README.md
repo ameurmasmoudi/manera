@@ -6,19 +6,20 @@ Design docs: [docs/agent-design.md](docs/agent-design.md), [docs/playbook.md](do
 ## Run it locally
 
 1. Get a free Gemini API key at https://aistudio.google.com/apikey
-2. Copy `.env.example` to `.env.local` and paste the key:
+2. Pull the Neon env vars and add your Gemini key to `.env.local`:
+   ```bash
+   neon env pull                 # writes DATABASE_URL, AWS_* ... into .env.local
+   echo "GOOGLE_GENERATIVE_AI_API_KEY=..." >> .env.local
    ```
-   GOOGLE_GENERATIVE_AI_API_KEY=...
-   ```
-3. Start the app:
+3. Create the tables (once, and after adding a migration):
    ```bash
    npm install
+   npm run db:migrate
+   ```
+4. Start the app and open http://localhost:3000
+   ```bash
    npm run dev
    ```
-4. Open http://localhost:3000
-
-Data is kept in `.data/` (a JSON file plus an images folder, ignored by git).
-This only works locally. Before deploying to Vercel, step 1 (Neon) has to replace it: see "Storage" below.
 
 ## What's in the app
 
@@ -37,7 +38,8 @@ This only works locally. Before deploying to Vercel, step 1 (Neon) has to replac
 npm run dev         # the app
 npm run agent:bare  # step 5: the hand-written agent loop, prints every step
 npm run agent:bare -- "what should I wear if it rains?"
-npm test            # unit tests (no API key needed)
+npm run db:migrate  # apply db/migrations/*.sql to the Neon branch (direct connection)
+npm test            # unit tests (no API key or database needed)
 npm run typecheck
 npm run lint
 npm run build
@@ -71,7 +73,21 @@ Override in `.env.local` with `GEMINI_MODEL`, `GEMINI_AGENT_MODEL`, `GEMINI_EMBE
 
 ## Storage
 
-All data access goes through the `Store` interface in `src/lib/store/types.ts`.
-`getStore()` in `src/lib/store/index.ts` returns the local implementation and refuses to run on Vercel.
-Step 1 is a Neon implementation of the same interface (Postgres for rows, Neon Object Storage for images,
-pgvector for embeddings). No page or route needs to change.
+All data access goes through the `Store` interface in `src/lib/store/types.ts`. `getStore()` picks:
+
+- **Neon** when `DATABASE_URL` is set (`src/lib/store/neon-store.ts`): rows in Lakebase Postgres
+  (`pg` driver over the pooled URL, with `attachDatabasePool` for Vercel Fluid compute),
+  images in the Neon Object Storage bucket `uploads` (declared in `neon.ts`, accessed with files-sdk).
+  Rows keep only the image key; `/api/images/[id]` streams the bytes.
+- **Local JSON** in `.data/` otherwise, for offline work. It refuses to run on Vercel.
+
+Schema lives in `db/migrations/*.sql`, applied in order by `npm run db:migrate` (tracked in `schema_migrations`).
+Embeddings are stored as `real[]` and compared in JS, fine for a personal wardrobe. Move to pgvector if it grows.
+
+Neon project: linked in `.neon` (git-ignored), services declared in `neon.ts`, applied with `neon deploy`.
+For risky schema changes, try them on a branch first: `neon checkout dev-<name> --create`, migrate, test, then migrate production.
+
+### Deploying to Vercel
+
+Add the Neon variables from `.env.local` (`DATABASE_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
+`AWS_ENDPOINT_URL_S3`, `AWS_REGION`) and `GOOGLE_GENERATIVE_AI_API_KEY` to the Vercel project's environment variables.

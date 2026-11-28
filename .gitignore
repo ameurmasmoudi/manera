@@ -43,3 +43,4 @@ next-env.d.ts
 
 # local dev data (wardrobe, references, images)
 /.data
+.neon

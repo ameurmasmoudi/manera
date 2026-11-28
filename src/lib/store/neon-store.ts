@@ -1,0 +1,208 @@
+import "server-only";
+import { randomUUID } from "node:crypto";
+import type { Pool } from "pg";
+import type { Files } from "files-sdk";
+import {
+  EMPTY_PROFILE,
+  type Item, type NewItem, type NewOutfit, type NewReference, type Profile,
+  type Reference, type Store, type SuggestedOutfit,
+} from "./types";
+
+/**
+ * Production store: Lakebase Postgres (rows) + Neon Object Storage (images), on the same branch.
+ * Rows keep only the object key (image_id). Same contract as local-store.ts.
+ *
+ * Embeddings are stored as real[] and compared in JS, like the local store:
+ * a personal wardrobe is a few hundred rows. Switch to pgvector when that stops being true.
+ */
+
+const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
+const IMAGE_ID = /^[0-9a-f-]{36}\.(png|jpg|webp)$/;
+const MEDIA: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
+
+const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : d);
+
+type ItemRow = {
+  id: string; created_at: Date; updated_at: Date; image_id: string;
+  status: Item["status"]; fit_on_me: Item["fitOnMe"]; tags: Item["tags"]; embedding: number[] | null;
+};
+const toItem = (r: ItemRow): Item => ({
+  id: r.id, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), imageId: r.image_id,
+  status: r.status, fitOnMe: r.fit_on_me, tags: r.tags, embedding: r.embedding,
+});
+
+type ReferenceRow = {
+  id: string; created_at: Date; image_id: string; screenshot_id: string; who: string; annotation: string;
+  pieces: Reference["pieces"]; key_pieces: string[]; formality: number; seasons: Reference["seasons"];
+  vibe: string[]; colors: Reference["colors"]; embedding: number[] | null;
+};
+const toReference = (r: ReferenceRow): Reference => ({
+  id: r.id, createdAt: iso(r.created_at), imageId: r.image_id, screenshotId: r.screenshot_id, who: r.who,
+  annotation: r.annotation, pieces: r.pieces, keyPieces: r.key_pieces, formality: r.formality,
+  seasons: r.seasons, vibe: r.vibe, colors: r.colors, embedding: r.embedding,
+});
+
+type OutfitRow = {
+  id: string; created_at: Date; request: string; title: string; item_ids: string[]; method: SuggestedOutfit["method"];
+  reasoning: string; missing: string | null; workaround: string | null; stretch: boolean; replaces: string | null;
+};
+const toOutfit = (r: OutfitRow): SuggestedOutfit => ({
+  id: r.id, createdAt: iso(r.created_at), request: r.request, title: r.title, itemIds: r.item_ids,
+  method: r.method, reasoning: r.reasoning, missing: r.missing, workaround: r.workaround,
+  stretch: r.stretch, replaces: r.replaces,
+});
+
+const ITEM_COLS = "id, created_at, updated_at, image_id, status, fit_on_me, tags, embedding";
+const REF_COLS = "id, created_at, image_id, screenshot_id, who, annotation, pieces, key_pieces, formality, seasons, vibe, colors, embedding";
+const OUTFIT_COLS = "id, created_at, request, title, item_ids, method, reasoning, missing, workaround, stretch, replaces";
+const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+
+export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
+  // Endpoint, region and credentials come from the AWS_* vars `neon env pull` writes.
+  // files-sdk is ESM-only: a dynamic import keeps CLI scripts (tsx, CommonJS) working too.
+  let filesPromise: Promise<Files> | null = null;
+  const getFiles = () =>
+    (filesPromise ??= Promise.all([import("files-sdk"), import("files-sdk/neon")]).then(
+      ([{ Files }, { neon }]) => new Files({ adapter: neon({ bucket }) }),
+    ));
+  const isNotFound = async (e: unknown) => {
+    const { FilesError } = await import("files-sdk");
+    return e instanceof FilesError && e.code === "NotFound";
+  };
+  const json = (v: unknown) => JSON.stringify(v);
+
+  return {
+    async listItems() {
+      const { rows } = await pool.query<ItemRow>(`SELECT ${ITEM_COLS} FROM items ORDER BY created_at DESC`);
+      return rows.map(toItem);
+    },
+    async getItem(id) {
+      if (!isUuid(id)) return null;
+      const { rows } = await pool.query<ItemRow>(`SELECT ${ITEM_COLS} FROM items WHERE id = $1`, [id]);
+      return rows[0] ? toItem(rows[0]) : null;
+    },
+    async createItem(item: NewItem) {
+      const { rows } = await pool.query<ItemRow>(
+        `INSERT INTO items (image_id, status, fit_on_me, tags, embedding)
+         VALUES ($1, $2, $3, $4, $5) RETURNING ${ITEM_COLS}`,
+        [item.imageId, item.status, item.fitOnMe, json(item.tags), item.embedding],
+      );
+      return toItem(rows[0]);
+    },
+    async updateItem(id, patch) {
+      if (!isUuid(id)) return null;
+      // Only touch the columns present in the patch (undefined = keep).
+      const { rows } = await pool.query<ItemRow>(
+        `UPDATE items SET
+           status    = COALESCE($2, status),
+           fit_on_me = COALESCE($3, fit_on_me),
+           tags      = COALESCE($4::jsonb, tags),
+           embedding = CASE WHEN $5::boolean THEN $6::real[] ELSE embedding END,
+           updated_at = now()
+         WHERE id = $1 RETURNING ${ITEM_COLS}`,
+        [id, patch.status ?? null, patch.fitOnMe ?? null, patch.tags ? json(patch.tags) : null,
+          "embedding" in patch, patch.embedding ?? null],
+      );
+      return rows[0] ? toItem(rows[0]) : null;
+    },
+    async deleteItem(id) {
+      if (!isUuid(id)) return false;
+      const { rowCount } = await pool.query("DELETE FROM items WHERE id = $1", [id]);
+      return (rowCount ?? 0) > 0;
+    },
+    async laundryDone() {
+      const { rowCount } = await pool.query(
+        "UPDATE items SET status = 'available', updated_at = now() WHERE status = 'laundry'",
+      );
+      return rowCount ?? 0;
+    },
+
+    async listReferences() {
+      const { rows } = await pool.query<ReferenceRow>(`SELECT ${REF_COLS} FROM style_references ORDER BY created_at DESC`);
+      return rows.map(toReference);
+    },
+    async createReferences(refs: NewReference[]) {
+      if (refs.length === 0) return [];
+      const client = await pool.connect();
+      try {
+        // All outfits from one screenshot are saved together, or not at all.
+        await client.query("BEGIN");
+        const created: Reference[] = [];
+        for (const r of refs) {
+          const { rows } = await client.query<ReferenceRow>(
+            `INSERT INTO style_references
+               (image_id, screenshot_id, who, annotation, pieces, key_pieces, formality, seasons, vibe, colors, embedding)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING ${REF_COLS}`,
+            [r.imageId, r.screenshotId, r.who, r.annotation, json(r.pieces), r.keyPieces, r.formality,
+              r.seasons, r.vibe, r.colors, r.embedding],
+          );
+          created.push(toReference(rows[0]));
+        }
+        await client.query("COMMIT");
+        return created;
+      } catch (e) {
+        await client.query("ROLLBACK");
+        throw e;
+      } finally {
+        client.release();
+      }
+    },
+    async deleteReference(id) {
+      if (!isUuid(id)) return false;
+      const { rowCount } = await pool.query("DELETE FROM style_references WHERE id = $1", [id]);
+      return (rowCount ?? 0) > 0;
+    },
+
+    async listOutfits(limit = 50) {
+      const { rows } = await pool.query<OutfitRow>(
+        `SELECT ${OUTFIT_COLS} FROM suggested_outfits ORDER BY created_at DESC LIMIT $1`, [limit],
+      );
+      return rows.map(toOutfit);
+    },
+    async createOutfit(o: NewOutfit) {
+      const { rows } = await pool.query<OutfitRow>(
+        `INSERT INTO suggested_outfits (request, title, item_ids, method, reasoning, missing, workaround, stretch, replaces)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING ${OUTFIT_COLS}`,
+        [o.request, o.title, o.itemIds, json(o.method), o.reasoning, o.missing, o.workaround, o.stretch, o.replaces],
+      );
+      return toOutfit(rows[0]);
+    },
+
+    async getProfile() {
+      const { rows } = await pool.query<{ data: Partial<Profile> }>("SELECT data FROM profile WHERE id = 1");
+      return { ...EMPTY_PROFILE, ...rows[0]?.data };
+    },
+    async updateProfile(patch) {
+      // jsonb || merges the patch into the saved profile in one statement.
+      const { rows } = await pool.query<{ data: Partial<Profile> }>(
+        `INSERT INTO profile (id, data) VALUES (1, $1::jsonb)
+         ON CONFLICT (id) DO UPDATE SET data = profile.data || EXCLUDED.data
+         RETURNING data`,
+        [json(patch)],
+      );
+      return { ...EMPTY_PROFILE, ...rows[0].data };
+    },
+
+    async putImage(bytes, mediaType) {
+      const ext = EXT[mediaType];
+      if (!ext) throw new Error(`Unsupported image type: ${mediaType}`);
+      const id = `${randomUUID()}.${ext}`;
+      await (await getFiles()).upload(id, bytes, { contentType: mediaType });
+      return id;
+    },
+    async getImage(id) {
+      if (!IMAGE_ID.test(id)) return null;
+      try {
+        const file = await (await getFiles()).download(id);
+        return { bytes: new Uint8Array(await file.arrayBuffer()), mediaType: MEDIA[id.split(".").pop()!] };
+      } catch (e) {
+        if (await isNotFound(e)) return null;
+        throw e;
+      }
+    },
+    async deleteImage(id) {
+      if (!IMAGE_ID.test(id)) return;
+      await (await getFiles()).delete(id);
+    },
+  };
+}
