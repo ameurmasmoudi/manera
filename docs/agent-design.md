@@ -569,3 +569,27 @@ What got built, and the decisions made along the way. How to run it is in the RE
 - Before: "office tomorrow" → no inspo, but 7 steps, mostly re-checking *labels*. After the "only if vague" wording, "surprise me" didn't use inspo either (too far the other way).
 - Fixes: inspo is expected for vague requests; new methods **all neutrals** (color) and **straight and regular** (silhouette), because a neutral wardrobe with regular fits had no honest label; every mismatch says what the outfit really reads as ("It reads as all neutrals: relabel it"); `propose_outfit` swaps in the detected label if the agent didn't, so the card's method is always true.
 - After: "office tomorrow" → 4-5 steps, no inspo, both outfits from the wardrobe. "Surprise me" → one inspo search, one option inspired (labeled), the other from the wardrobe.
+
+## Evals built (2026-11-29)
+
+**How it works:** `npm run eval` sets up a fixed fake world (25 pieces, 5 references, wears, ratings, a taste profile) in a temporary local store, runs the real agent on 13 cases (follow-ups are multi-turn), and scores each run three ways:
+- **Code checks** (exact): count, inspo, exclusions, formality, outerwear, `missing` honesty, edits and warmth.
+- **Process metrics**: steps, checked before shown, rejected proposals, warnings still on the final outfits.
+- **AI judge** (1-5 with reasons): occasion, style, restraint, voice and a case-specific question.
+
+Each run is saved with transcripts and compared with the last run of the same cases. Shopping isn't covered yet because it isn't built.
+
+**What the first runs found (agent and judge both gemini-3.5-flash-lite):**
+
+| Found | Fix |
+|---|---|
+| `replaces` was saved unchecked: the agent wrote "o_1", "o1", "..." or an invented uuid. In the app the edited card would stay visible. | `propose_outfit` rejects unknown ids and lists this session's outfits. Recent suggestions in the context now show their `outfit_id`. Result: 3/3 follow-ups correct. |
+| Most re-checks only fixed labels ("Claimed tonal, but it reads as…"), and fixing the color label often broke the silhouette one. | A label mismatch on a clean outfit is now a **note** ("propose_outfit will label it that way"). It stays a warning only when the colors have no clean method. |
+| The agent dropped the red sweater the user asked for, to clear a "you rated this bad" warning. | Prompt: pieces the user names are locked; change the other pieces. |
+| It didn't admit gaps: suede boots for a bank interview, no word on a suit for a wedding, "keep them grounded" as the only red + green warning. | The shoes check compares with the occasion (a note pointing to `missing`). Prompt: say what would be better, once, and warn in plain words. |
+| The judge marked down a gym outfit for being sporty, and a pairing the user asked for. | Rubric: taste applies to choices the stylist had; don't punish what the occasion or the user requires. |
+| The scorer called a trouser swap "not warmer". | The warmth metric now counts the bottom too. The evals need checking as well. |
+
+**Baseline → final (13 cases, 1 run each):** cases passed 12 → 12 (the remaining failure was the scorer bug, now fixed), case-specific judge 4.7 → 4.8 (the dip to 3.2 is what exposed the honesty problem), warnings left per outfit 0.50 → 0.26, rejected proposals 1 → 0, avg steps 4.2 → 4.0.
+
+**Limits:** one run per case is noisy (`--repeat=3` shows the spread). The judge is the same model family as the agent and sometimes misreads (it once said a warning was missing when it was there). The world is a test wardrobe, not the user's.

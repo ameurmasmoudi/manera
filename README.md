@@ -40,11 +40,30 @@ npm run dev         # the app
 npm run agent:bare  # step 5: the hand-written agent loop, prints every step
 npm run agent:bare -- "what should I wear if it rains?"
 npm run db:migrate  # apply db/migrations/*.sql to the Neon branch (direct connection)
+npm run eval        # offline evals: run the real agent on 13 test requests and score it (see below)
 npm test            # unit tests (no API key or database needed)
 npm run typecheck
 npm run lint
 npm run build
 ```
+
+## Evals
+
+`npm run eval` runs the real stylist agent on a fixed test set and prints a scorecard compared with the last run of the same cases. Run it before and after any change to the prompt, tools or model, and keep the change only if the scores hold.
+
+- **The world** (`evals/world.ts`): a fixed fake wardrobe of 25 pieces, 5 inspo references, wears, ratings and a taste profile. It's loaded into a temporary local store, so evals never touch your Neon data.
+- **The cases** (`evals/cases.ts`): 13 requests, including dinner in the cold, gym, a wedding with no suit, items in the laundry, shoes at the repair shop, judging an outfit, "make option 1 warmer", red + green, black tie, "surprise me" and rain. When real use shows a mistake, add a case.
+- **Code checks** (`src/lib/evals/score.ts`, unit-tested): outfit count, inspo used or not, excluded items, formality range, outerwear, honesty about missing pieces, follow-up edits, steps and whether outfits were checked before they were shown.
+- **AI judge** (`evals/judge.ts`): scores occasion, style, restraint, voice and a case-specific question from 1 to 5, with a reason for each score. Read the reasons: the judge is a model too. Set `EVAL_JUDGE_MODEL` to a stronger model when you can.
+
+```bash
+npm run eval -- --only=gym,rain     # some cases
+npm run eval -- --repeat=3          # the agent isn't deterministic: repeat to see the spread
+npm run eval -- --no-judge          # code checks only, fewer API calls
+npm run eval -- --label=new-prompt  # name the run
+```
+
+Results go to `evals/results/` (git-ignored), with full transcripts that include every check's issues. One run uses about 30 to 40 Gemini calls. On the free tier, the runner waits and retries when it hits a rate limit.
 
 ## How the code is organized
 

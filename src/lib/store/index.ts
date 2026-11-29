@@ -26,6 +26,14 @@ export function getStore(): Store {
   return store;
 }
 
+/**
+ * Evals only: run the real agent against a fixed fake world (a local store in a temp folder),
+ * so a run never touches the real database and every run starts from the same data.
+ */
+export function setStore(override: Store | null) {
+  store = override;
+}
+
 export function imageUrl(imageId: string): string {
   return `/api/images/${imageId}`;
 }

@@ -31,13 +31,16 @@ export type StylistContext = {
   today: string;
 };
 
-export async function buildStylistContext(now = new Date()): Promise<StylistContext> {
+/** `weather` overrides the live forecast (evals use fixed weather per case). */
+export async function buildStylistContext(now = new Date(), opts: { weather?: Weather | null } = {}): Promise<StylistContext> {
   const store = getStore();
   const [profile, items, outfits, wears, [taste]] = await Promise.all([
     store.getProfile(), store.listItems(), store.listOutfits(60), store.listWears(WEARS_SHOWN), store.listTasteVersions(1),
   ]);
   const season = seasonFor(now, profile.location?.lat ?? null);
-  const weather = profile.location ? await getWeather(profile.location.lat, profile.location.lon) : null;
+  const weather = "weather" in opts
+    ? opts.weather ?? null
+    : profile.location ? await getWeather(profile.location.lat, profile.location.lon) : null;
   return {
     text: renderContext({ profile, taste, items, outfits, wears, season, weather: weatherLine(weather), now }),
     weather,
@@ -84,7 +87,7 @@ export function renderContext(input: {
   const pieces = (ids: string[]) => ids.map((id) => names.get(id) ?? "deleted item").join(", ");
 
   const recent = outfits.length
-    ? outfits.slice(0, RECENT_SUGGESTIONS).map((o) => `- ${o.title}: ${pieces(o.itemIds)}`).join("\n")
+    ? outfits.slice(0, RECENT_SUGGESTIONS).map((o) => `- ${o.title} (outfit_id ${o.id}): ${pieces(o.itemIds)}`).join("\n")
     : "none yet";
 
   const rated = outfits.filter((o) => o.feedback).slice(0, RATED_SHOWN);
@@ -141,6 +144,6 @@ ${worn}
 # Feedback on past outfits (lean toward what was rated good, away from what was rated bad)
 ${feedback}
 
-# Recent suggestions (avoid repeating these combinations)
+# Recent suggestions, newest first (avoid repeating these combinations; for follow-up edits, replaces = the outfit_id here)
 ${recent}`;
 }

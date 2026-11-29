@@ -44,3 +44,7 @@ next-env.d.ts
 # local dev data (wardrobe, references, images)
 /.data
 .neon
+
+# evals: embedding cache and run results (local history for comparisons)
+/evals/.cache
+/evals/results

@@ -137,6 +137,15 @@ export const proposeOutfitTool = tool({
   }),
   contextSchema: checksContextSchema,
   execute: async (input, { context }) => {
+    // replaces decides which card the edit hides, so an invented id ("o_1", "option 1") must not be saved.
+    if (input.replaces && !(await getStore().getOutfit(input.replaces))) {
+      // Only this session's outfits (last 12 hours), oldest first, so "option 1" is easy to match by title.
+      const since = Date.now() - 12 * 3_600_000;
+      const recent = (await getStore().listOutfits(10))
+        .filter((o) => Date.parse(o.createdAt) >= since).reverse()
+        .map((o) => `${o.id} ("${o.title}")`).join(", ");
+      return { ok: false as const, errors: [`Unknown outfit_id "${input.replaces}" in replaces. Retry with the right one from this list (oldest first), don't drop replaces: ${recent || "none"}.`] };
+    }
     // Code enforces the must-fix problems even if the agent skipped evaluate_outfit.
     // Warnings stay advice: the agent may keep a deliberate choice.
     const { evaluation, items } = await runChecks(input, context);

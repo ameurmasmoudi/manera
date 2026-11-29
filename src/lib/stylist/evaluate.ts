@@ -82,15 +82,22 @@ export function evaluateOutfit(input: EvaluateInput): Evaluation {
   run("repeat", checkRepeat(outfit, input));
   run("shoes", checkShoes(outfit, input.formality));
 
-  const failed = new Set(issues.map((i) => i.check));
-  const verdict = issues.some((i) => i.severity === "fix") ? "fix" : issues.some((i) => i.severity === "warn") ? "warn" : "ok";
   const { hued, groups } = colorAnalysis(outfit);
-  return {
-    verdict,
-    issues,
-    passed: ran.filter((c) => !failed.has(c)),
-    detected: { color: detectColorMethod(hued, groups), silhouette: detectSilhouette(outfit) },
-  };
+  const detected = { color: detectColorMethod(hued, groups), silhouette: detectSilhouette(outfit) };
+  // A wrong label on a good outfit isn't a problem with the outfit: propose_outfit relabels it.
+  // Only a real gap stays a warning: the colors have no clean method at all ("...(no clean method)").
+  // Evals showed the agent spending most of its rounds re-checking just to fix labels.
+  for (const issue of issues) {
+    const label = issue.check === "color" ? detected.color : issue.check === "silhouette" ? detected.silhouette : null;
+    if (issue.severity === "warn" && label && !label.includes("(") && issue.message.startsWith("Claimed")) {
+      issue.severity = "note";
+      issue.message = `${issue.message.split(" It reads as")[0]} Label only: it reads as ${label}, and propose_outfit will label it that way. No need to re-check for this.`;
+    }
+  }
+
+  const failed = new Set(issues.filter((i) => i.severity !== "note").map((i) => i.check));
+  const verdict = issues.some((i) => i.severity === "fix") ? "fix" : issues.some((i) => i.severity === "warn") ? "warn" : "ok";
+  return { verdict, issues, passed: ran.filter((c) => !failed.has(c)), detected };
 }
 
 type Found = Omit<Issue, "check">[];
@@ -419,7 +426,10 @@ export function checkShoes(outfit: Item[], target?: { min: number; max: number }
   const found: Found = [];
   const levels = clothes.map((i) => i.tags.formality);
   const [lo, hi] = [Math.min(...levels, target?.min ?? 5), Math.max(...levels, target?.max ?? 1)];
-  if (clothes.length && (shoes.tags.formality < lo - 1 || shoes.tags.formality > hi + 1))
+  // Compared with the occasion, not just the clothes: casual boots under a casual-ish shirt still fail a bank interview.
+  if (target && shoes.tags.formality < target.min)
+    found.push(note(`${itemName(shoes.tags)} (formality ${shoes.tags.formality}) are below the occasion (${target.min}+). Keep them if nothing better is available, but put dressier shoes in "missing" so the user knows.`));
+  else if (clothes.length && (shoes.tags.formality < lo - 1 || shoes.tags.formality > hi + 1))
     found.push(note(`${itemName(shoes.tags)} (formality ${shoes.tags.formality}) are off the outfit's level. A short note, not a reason to drop it.`));
 
   const loose = clothes.filter((i) => LOOSE.has(i.fitOnMe) || i.tags.visual_weight === "heavy").length;

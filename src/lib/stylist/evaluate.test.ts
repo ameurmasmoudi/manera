@@ -122,18 +122,30 @@ test("an all-neutral outfit is a valid method, and mismatches name what the outf
   const ok = evaluateOutfit(base({ itemIds: ["grey", "wide"], colorMethod: "all neutrals", silhouetteMethod: "fitted top + wide bottom" }));
   assert.equal(messages(ok, "color"), "");
   const wrong = evaluateOutfit(base({ itemIds: ["grey", "wide"], colorMethod: "neutral + accent", silhouetteMethod: "relaxed all over" }));
-  assert.match(messages(wrong, "color"), /no accent color\. It reads as all neutrals: relabel/);
-  assert.match(messages(wrong, "silhouette"), /It reads as fitted top \+ wide bottom: relabel/);
+  // A wrong label on a clean outfit is only a note: propose_outfit relabels it, no re-check needed.
+  assert.match(messages(wrong, "color"), /^note: .*no accent color\. Label only: it reads as all neutrals/);
+  assert.match(messages(wrong, "silhouette"), /^note: .*it reads as fitted top \+ wide bottom/);
+  assert.ok(!wrong.issues.some((i) => i.severity === "warn" && (i.check === "color" || i.check === "silhouette")));
   const comp = evaluateOutfit(base({ itemIds: ["teal", "camel"], colorMethod: "tonal" }));
-  assert.match(messages(comp, "color"), /It reads as /);
+  assert.match(messages(comp, "color"), /reads as /i);
 });
 
 test("regular top + regular bottom is a named silhouette", () => {
   assert.equal(messages(evaluateOutfit(base({ itemIds: ["grey", "jeans"], colorMethod: "neutral + accent", silhouetteMethod: "straight and regular" })), "silhouette"), "");
-  assert.match(messages(evaluateOutfit(base({ itemIds: ["grey", "jeans"], silhouetteMethod: "relaxed all over" })), "silhouette"), /It reads as straight and regular/);
+  assert.match(messages(evaluateOutfit(base({ itemIds: ["grey", "jeans"], silhouetteMethod: "relaxed all over" })), "silhouette"), /^note: .*it reads as straight and regular/);
 });
 
 test("the evaluation reports what the outfit really is", () => {
   const e = evaluateOutfit(base({ itemIds: ["grey", "wide"], colorMethod: "complementary", silhouetteMethod: "loose top + slim bottom" }));
   assert.deepEqual(e.detected, { color: "all neutrals", silhouette: "fitted top + wide bottom" });
+});
+
+test("shoes below the occasion get a note pointing to missing", () => {
+  const boots = item({ id: "boots", tags: { category: "shoes", subcategory: "chelsea boots", formality: 3 } });
+  const shirt = item({ id: "shirt", tags: { subcategory: "oxford shirt", formality: 3 } });
+  const trousers = item({ id: "trousers", tags: { category: "bottom", subcategory: "wool trousers", formality: 4 } });
+  const e = evaluateOutfit(base({ itemIds: ["shirt", "trousers", "boots"], items: [boots, shirt, trousers], formality: { min: 4, max: 5 } }));
+  const shoes = e.issues.filter((i) => i.check === "shoes");
+  assert.ok(shoes.every((i) => i.severity === "note"));
+  assert.match(shoes.map((i) => i.message).join(" "), /below the occasion.*"missing"/);
 });

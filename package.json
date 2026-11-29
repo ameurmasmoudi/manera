@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "agent:bare": "tsx --conditions=react-server --env-file-if-exists=.env.local scripts/bare-agent.ts",
+    "eval": "tsx --conditions=react-server --env-file-if-exists=.env.local evals/run.mts",
     "test": "tsx --conditions=react-server --test 'src/**/*.test.ts'",
     "typecheck": "next typegen && tsc --noEmit",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/migrate.mts"
