@@ -1,12 +1,12 @@
 import "server-only";
 import { tool } from "ai";
 import { z } from "zod";
-import { getStore, imageUrl } from "@/lib/store";
+import { FEEDBACK_CHIPS, getStore, RATINGS } from "@/lib/store";
 import { embedText } from "@/lib/ai/embeddings";
 import { searchReferences } from "@/lib/references/search";
-import { itemName } from "@/lib/items";
 import { SEASONS } from "@/lib/tag-schema";
 import { validateOutfit } from "./validate";
+import { toOutfitView } from "./outfit-view";
 
 /**
  * Stylist tools v1 (docs/agent-design.md, Q4).
@@ -83,27 +83,34 @@ export const proposeOutfitTool = tool({
       replaces: input.replaces ?? null,
     });
 
-    const byId = new Map(items.map((i) => [i.id, i]));
-    return {
-      ok: true as const,
-      outfit_id: outfit.id,
-      title: outfit.title,
-      method: outfit.method,
-      reasoning: outfit.reasoning,
-      missing: outfit.missing,
-      workaround: outfit.workaround,
-      stretch: outfit.stretch,
-      replaces: outfit.replaces,
-      // Everything the UI card needs, so it doesn't fetch anything else.
-      items: input.item_ids.map((id) => {
-        const item = byId.get(id)!;
-        return { id, name: itemName(item.tags), category: item.tags.category, image: imageUrl(item.imageId) };
-      }),
-    };
+    return { ok: true as const, ...toOutfitView(outfit, new Map(items.map((i) => [i.id, i]))) };
+  },
+});
+
+/**
+ * The agent's only write: feedback the user just gave in words ("love option 3", "too stiff").
+ * Same storage as the rating buttons on the cards, so both feed the taste profile.
+ */
+export const recordFeedbackTool = tool({
+  description:
+    "Save the user's reaction to an outfit you showed: good, bad, or nuance (mixed). " +
+    "Call it only when the user clearly reacts to a specific outfit. Use the outfit_id from propose_outfit. " +
+    "Pick chips that match what they said; put their own words in note.",
+  inputSchema: z.object({
+    outfit_id: z.string(),
+    rating: z.enum(RATINGS),
+    chips: z.array(z.enum(FEEDBACK_CHIPS)).optional(),
+    note: z.string().max(500).optional().describe("Short paraphrase of what they said"),
+  }),
+  execute: async ({ outfit_id, rating, chips, note }) => {
+    const outfit = await getStore().rateOutfit(outfit_id, { rating, chips: chips ?? [], note: note ?? "" });
+    if (!outfit) return { ok: false as const, error: `Unknown outfit_id "${outfit_id}".` };
+    return { ok: true as const, outfit_id, feedback: outfit.feedback! };
   },
 });
 
 export const stylistTools = {
   search_references: searchReferencesTool,
   propose_outfit: proposeOutfitTool,
+  record_feedback: recordFeedbackTool,
 };

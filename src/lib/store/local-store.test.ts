@@ -60,3 +60,32 @@ test("profile starts empty and merges updates", () =>
     assert.equal(p.styleLine, "relaxed");
     assert.equal(p.bodyNotes, "tall");
   }));
+
+const newOutfit = (itemIds: string[]) => ({
+  request: "office", title: "Test", itemIds, method: { color: "tonal", silhouette: "relaxed all over" },
+  reasoning: "ok", missing: null, workaround: null, stretch: false, replaces: null,
+});
+
+test("rates an outfit, replaces the rating, and clears it", () =>
+  withStore(async (store) => {
+    const o = await store.createOutfit(newOutfit(["a", "b"]));
+    assert.equal(o.feedback, null);
+    const rated = await store.rateOutfit(o.id, { rating: "nuance", chips: ["too formal"], note: "nice top" });
+    assert.equal(rated?.feedback?.rating, "nuance");
+    assert.deepEqual((await store.getOutfit(o.id))?.feedback?.chips, ["too formal"]);
+    await store.rateOutfit(o.id, { rating: "good", chips: [], note: "" });
+    assert.equal((await store.getOutfit(o.id))?.feedback?.rating, "good");
+    await store.rateOutfit(o.id, null);
+    assert.equal((await store.getOutfit(o.id))?.feedback, null);
+    assert.equal(await store.rateOutfit("missing", null), null);
+  }));
+
+test("logs wears newest day first and deletes them", () =>
+  withStore(async (store) => {
+    const older = await store.logWear({ wornOn: "2026-11-20", outfitId: null, itemIds: ["a"] });
+    const newer = await store.logWear({ wornOn: "2026-11-27", outfitId: "o1", itemIds: ["b"] });
+    assert.deepEqual((await store.listWears()).map((w) => w.id), [newer.id, older.id]);
+    assert.equal(await store.deleteWear(older.id), true);
+    assert.equal(await store.deleteWear(older.id), false);
+    assert.equal((await store.listWears()).length, 1);
+  }));

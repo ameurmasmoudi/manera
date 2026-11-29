@@ -1,6 +1,7 @@
 import "server-only";
-import { getStore, type Item, type Profile, type SuggestedOutfit } from "@/lib/store";
+import { getStore, type Item, type Profile, type SuggestedOutfit, type Wear } from "@/lib/store";
 import { compactItemLine, itemName } from "@/lib/items";
+import { chipCounts } from "@/lib/feedback";
 import { seasonFor } from "@/lib/context/season";
 import { getWeather, weatherLine } from "@/lib/context/weather";
 import type { SEASONS } from "@/lib/tag-schema";
@@ -11,18 +12,24 @@ import type { SEASONS } from "@/lib/tag-schema";
  *   - only available items (laundry, lent, stored... never reach the agent),
  *   - items for the current season (falls back to everything if that leaves too few),
  *   - weather fetched by the server, not by a tool call,
- *   - a wardrobe summary and recent suggestions, so it knows the whole picture cheaply.
+ *   - a wardrobe summary and recent suggestions, so it knows the whole picture cheaply,
+ *   - what was worn lately and how past outfits were rated (step 4), so it learns within a request.
  */
 
 /** If season filtering leaves fewer items than this, use all available items instead. */
 const MIN_POOL = 12;
+const RECENT_SUGGESTIONS = 10;
+const RATED_SHOWN = 12;
+const WEARS_SHOWN = 7;
 
 export async function buildStylistContext(now = new Date()): Promise<string> {
   const store = getStore();
-  const [profile, items, outfits] = await Promise.all([store.getProfile(), store.listItems(), store.listOutfits(10)]);
+  const [profile, items, outfits, wears] = await Promise.all([
+    store.getProfile(), store.listItems(), store.listOutfits(60), store.listWears(WEARS_SHOWN),
+  ]);
   const season = seasonFor(now, profile.location?.lat ?? null);
   const weather = profile.location ? await getWeather(profile.location.lat, profile.location.lon) : null;
-  return renderContext({ profile, items, outfits, season, weather: weatherLine(weather), now });
+  return renderContext({ profile, items, outfits, wears, season, weather: weatherLine(weather), now });
 }
 
 export function wardrobePool(items: Item[], season: (typeof SEASONS)[number]): Item[] {
@@ -49,18 +56,39 @@ export function wardrobeSummary(items: Item[]): string {
 export function renderContext(input: {
   profile: Profile;
   items: Item[];
+  /** Newest first. Only the latest few are shown; older ones only count toward ratings. */
   outfits: SuggestedOutfit[];
+  wears: Wear[];
   season: (typeof SEASONS)[number];
   weather: string;
   now: Date;
 }): string {
-  const { profile, items, outfits, season, weather, now } = input;
+  const { profile, items, outfits, wears, season, weather, now } = input;
   const pool = wardrobePool(items, season);
   const names = new Map(items.map((i) => [i.id, itemName(i.tags)]));
+  const pieces = (ids: string[]) => ids.map((id) => names.get(id) ?? "deleted item").join(", ");
 
   const recent = outfits.length
-    ? outfits.map((o) => `- ${o.title}: ${o.itemIds.map((id) => names.get(id) ?? "deleted item").join(", ")}`).join("\n")
+    ? outfits.slice(0, RECENT_SUGGESTIONS).map((o) => `- ${o.title}: ${pieces(o.itemIds)}`).join("\n")
     : "none yet";
+
+  const rated = outfits.filter((o) => o.feedback).slice(0, RATED_SHOWN);
+  const counts = chipCounts(rated);
+  const feedback = rated.length
+    ? [
+        ...rated.map((o) => {
+          const f = o.feedback!;
+          const details = [f.chips.join(", "), f.note && `"${f.note}"`].filter(Boolean).join(" · ");
+          return `- ${f.rating.toUpperCase()}: ${o.title} (${o.method.color}, ${o.method.silhouette}): ${pieces(o.itemIds)}${details ? ` → ${details}` : ""}`;
+        }),
+        counts.length ? `Patterns: ${counts.map(([c, n]) => `${c} ×${n}`).join(", ")}` : "",
+      ].filter(Boolean).join("\n")
+    : "no ratings yet";
+
+  const worn = wears.length
+    ? wears.map((w) => `- ${w.wornOn}: ${pieces(w.itemIds)}`).join("\n") +
+      "\n(Logging is optional, so this list is incomplete.)"
+    : "nothing logged";
 
   return `# About the user
 Style in their words: ${profile.styleLine || "not written yet (infer from the wardrobe)"}
@@ -68,12 +96,18 @@ Body and fit notes: ${profile.bodyNotes || "none given"}
 Taste profile: ${profile.tasteProfile || "not built yet (it grows from ratings later)"}
 
 # Today
-Date: ${now.toDateString()} · Season: ${season} · Weather: ${weather}
+Date: ${now.toISOString().slice(0, 10)} (${now.toLocaleDateString("en", { weekday: "long", timeZone: "UTC" })}) · Season: ${season} · Weather: ${weather}
 
 # Wardrobe (available items for this season, one per line: id | type | colors | fit | formality, warmth | pattern, material, texture | description)
 ${pool.length ? pool.map(compactItemLine).join("\n") : "EMPTY: the user has not added any available items yet. Tell them to add clothes first."}
 
 Summary: ${wardrobeSummary(items)}
+
+# Recently worn (loose rule: avoid items worn in the last 3 days unless asked or nothing else works)
+${worn}
+
+# Feedback on past outfits (lean toward what was rated good, away from what was rated bad)
+${feedback}
 
 # Recent suggestions (avoid repeating these combinations)
 ${recent}`;

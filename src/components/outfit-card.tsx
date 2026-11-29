@@ -1,19 +1,21 @@
+"use client";
+
 import Image from "next/image";
 import { Lightning, Warning } from "@phosphor-icons/react";
+import type { OutfitView } from "@/lib/stylist/outfit-view";
+import type { OutfitFeedback } from "@/lib/store/types";
+import { OutfitFeedbackBar } from "./outfit-feedback";
 
-export type OutfitResult = {
-  outfit_id: string;
-  title: string;
-  method: { color: string; silhouette: string };
-  reasoning: string;
-  missing: string | null;
-  workaround: string | null;
-  stretch: boolean;
-  items: { id: string; name: string; category: string; image: string }[];
-};
-
-/** How an outfit reads at a glance: pieces first, then why it works. */
-export function OutfitCard({ outfit, replaced }: { outfit: OutfitResult; replaced?: boolean }) {
+/** How an outfit reads at a glance: pieces first, then why it works, then the user's reaction. */
+export function OutfitCard({ outfit, replaced, feedback, wornOn }: {
+  outfit: OutfitView;
+  /** Dimmed when a follow-up edit replaced it; it can't be rated then. */
+  replaced?: boolean;
+  /** Overrides outfit.feedback, e.g. when the stylist recorded a reaction from the chat. */
+  feedback?: OutfitFeedback | null;
+  /** Dates it was logged as worn (history page). */
+  wornOn?: string[];
+}) {
   return (
     <article className={`overflow-hidden rounded-2xl border border-line bg-surface transition-opacity ${replaced ? "opacity-45" : ""}`}>
       <div className="grid grid-cols-3 gap-px bg-line sm:grid-cols-4">
@@ -46,6 +48,13 @@ export function OutfitCard({ outfit, replaced }: { outfit: OutfitResult; replace
           </p>
         )}
       </div>
+      {!replaced && (
+        <OutfitFeedbackBar
+          outfitId={outfit.outfit_id}
+          feedback={feedback === undefined ? outfit.feedback : feedback}
+          wornOn={wornOn ?? []}
+        />
+      )}
     </article>
   );
 }

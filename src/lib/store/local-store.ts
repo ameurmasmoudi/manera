@@ -4,8 +4,8 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   EMPTY_PROFILE,
-  type Item, type NewItem, type NewOutfit, type NewReference, type Profile,
-  type Reference, type Store, type SuggestedOutfit,
+  type Item, type NewItem, type NewOutfit, type NewReference, type NewWear, type Profile,
+  type Reference, type Store, type SuggestedOutfit, type Wear,
 } from "./types";
 
 /**
@@ -20,6 +20,7 @@ type DbFile = {
   items: Item[];
   references: Reference[];
   outfits: SuggestedOutfit[];
+  wears: Wear[];
   profile: Profile;
 };
 
@@ -39,12 +40,14 @@ export function createLocalStore(root = path.join(process.cwd(), ".data")): Stor
       return {
         items: data.items ?? [],
         references: data.references ?? [],
-        outfits: data.outfits ?? [],
+        // Outfits saved before ratings existed have no feedback field.
+        outfits: (data.outfits ?? []).map((o) => ({ ...o, feedback: o.feedback ?? null })),
+        wears: data.wears ?? [],
         profile: { ...EMPTY_PROFILE, ...data.profile },
       };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-        return { items: [], references: [], outfits: [], profile: { ...EMPTY_PROFILE } };
+        return { items: [], references: [], outfits: [], wears: [], profile: { ...EMPTY_PROFILE } };
       }
       throw e;
     }
@@ -131,11 +134,43 @@ export function createLocalStore(root = path.join(process.cwd(), ".data")): Stor
     async listOutfits(limit = 50) {
       return (await read()).outfits.slice(0, limit);
     },
+    async getOutfit(id) {
+      return (await read()).outfits.find((o) => o.id === id) ?? null;
+    },
     createOutfit(outfit: NewOutfit) {
       return mutate((db) => {
-        const created: SuggestedOutfit = { ...outfit, id: randomUUID(), createdAt: now() };
+        const created: SuggestedOutfit = { ...outfit, id: randomUUID(), createdAt: now(), feedback: null };
         db.outfits.unshift(created);
         return created;
+      });
+    },
+    rateOutfit(id, feedback) {
+      return mutate((db) => {
+        const outfit = db.outfits.find((o) => o.id === id);
+        if (!outfit) return null;
+        outfit.feedback = feedback ? { ...feedback, at: now() } : null;
+        return outfit;
+      });
+    },
+
+    async listWears(limit = 50) {
+      const { wears } = await read();
+      return [...wears]
+        .sort((a, b) => b.wornOn.localeCompare(a.wornOn) || b.createdAt.localeCompare(a.createdAt))
+        .slice(0, limit);
+    },
+    logWear(wear: NewWear) {
+      return mutate((db) => {
+        const created: Wear = { ...wear, id: randomUUID(), createdAt: now() };
+        db.wears.push(created);
+        return created;
+      });
+    },
+    deleteWear(id) {
+      return mutate((db) => {
+        const before = db.wears.length;
+        db.wears = db.wears.filter((w) => w.id !== id);
+        return db.wears.length < before;
       });
     },
 

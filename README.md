@@ -29,7 +29,8 @@ Design docs: [docs/agent-design.md](docs/agent-design.md), [docs/playbook.md](do
 | `/wardrobe` | Grid of your items, filter by category, status (laundry, lent...), one tap "laundry done" | 2 |
 | `/wardrobe/[id]` | Edit status, fit and tags, or delete | 2 |
 | `/references` | Screenshots of outfits you like → Gemini extracts each outfit → searchable inspo | 3 |
-| `/stylist` | Chat with the stylist agent. Outfits come back as cards with photos | 6 |
+| `/stylist` | Chat with the stylist agent. Outfits come back as cards with photos, rating buttons and "Wearing this" | 6, 4 |
+| `/history` | Every suggested outfit by day: rate it after you wore it, log it as worn | 4 |
 | `/profile` | Style line, body notes, city for the weather | 6 |
 
 ## Scripts
@@ -52,6 +53,7 @@ src/lib/
   tag-schema.ts         fixed tag vocabulary for items (zod)
   tagging.ts            photo → tags (Gemini vision)
   items.ts              item names, embedding text, compact lines for the agent
+  feedback.ts           rating validation, chip counts, laundry suggestion after a wear
   ai/                   model choice, embeddings
   store/                Store interface + local JSON implementation
   references/           screenshot → outfits (extract.ts), hybrid search (search.ts)
@@ -60,7 +62,8 @@ src/lib/
   stylist/
     prompt.ts           the system prompt: role, voice, playbook, process, rules
     context.ts          what code puts in front of the agent each request
-    tools.ts            search_references, propose_outfit
+    tools.ts            search_references, propose_outfit, record_feedback
+    outfit-view.ts      outfit + items → what a card shows
     validate.ts         checks code enforces on every outfit
     agent.ts            ToolLoopAgent: the same loop as bare-loop, plus streaming
 src/app/api/            route handlers (items, references, images, profile, stylist...)

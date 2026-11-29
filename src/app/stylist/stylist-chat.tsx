@@ -6,7 +6,8 @@ import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
 import { ArrowUp, Check, CircleNotch, Stop, Warning } from "@phosphor-icons/react";
 import type { StylistUIMessage } from "@/lib/stylist/agent";
-import { OutfitCard, OutfitSkeleton, type OutfitResult } from "./outfit-card";
+import type { OutfitFeedback } from "@/lib/store/types";
+import { OutfitCard, OutfitSkeleton } from "@/components/outfit-card";
 
 const STARTERS = [
   "Dinner date tonight",
@@ -28,14 +29,20 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
   });
   const busy = status === "submitted" || status === "streaming";
 
-  // Outfits replaced by a follow-up edit are dimmed instead of shown as a 4th option.
-  const replaced = useMemo(() => {
-    const ids = new Set<string>();
+  // Read once across the whole chat:
+  //  - outfits replaced by a follow-up edit are dimmed instead of shown as a 4th option,
+  //  - reactions the stylist recorded ("love option 3") show up on that outfit's card.
+  const { replaced, agentFeedback } = useMemo(() => {
+    const replaced = new Set<string>();
+    const agentFeedback = new Map<string, OutfitFeedback>();
     for (const m of messages)
-      for (const p of m.parts)
+      for (const p of m.parts) {
         if (p.type === "tool-propose_outfit" && p.state === "output-available" && p.output.ok && p.output.replaces)
-          ids.add(p.output.replaces);
-    return ids;
+          replaced.add(p.output.replaces);
+        if (p.type === "tool-record_feedback" && p.state === "output-available" && p.output.ok)
+          agentFeedback.set(p.output.outfit_id, p.output.feedback);
+      }
+    return { replaced, agentFeedback };
   }, [messages]);
 
   useEffect(() => {
@@ -59,7 +66,7 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
               <li key={m.id} className={m.role === "user" ? "flex justify-end" : "flex flex-col gap-3"}>
                 {m.role === "user"
                   ? <p className="max-w-[85%] rounded-2xl bg-ink px-4 py-2.5 text-sm text-bg">{m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}</p>
-                  : m.parts.map((part, i) => <AssistantPart key={i} part={part} replaced={replaced} />)}
+                  : m.parts.map((part, i) => <AssistantPart key={i} part={part} replaced={replaced} agentFeedback={agentFeedback} />)}
               </li>
             ))}
             {status === "submitted" && <ProgressRow label="Thinking" running />}
@@ -99,7 +106,11 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
   );
 }
 
-function AssistantPart({ part, replaced }: { part: StylistUIMessage["parts"][number]; replaced: Set<string> }) {
+function AssistantPart({ part, replaced, agentFeedback }: {
+  part: StylistUIMessage["parts"][number];
+  replaced: Set<string>;
+  agentFeedback: Map<string, OutfitFeedback>;
+}) {
   switch (part.type) {
     case "text":
       return part.text.trim() ? <p className="whitespace-pre-wrap text-[15px] leading-relaxed">{part.text}</p> : null;
@@ -118,11 +129,17 @@ function AssistantPart({ part, replaced }: { part: StylistUIMessage["parts"][num
       if (part.state === "output-available") {
         // A rejected outfit goes back to the agent, which fixes it and tries again.
         if (!part.output.ok) return <ProgressRow label="Fixing an outfit" running />;
-        return <OutfitCard outfit={part.output as OutfitResult} replaced={replaced.has(part.output.outfit_id)} />;
+        const id = part.output.outfit_id;
+        return <OutfitCard outfit={part.output} replaced={replaced.has(id)} feedback={agentFeedback.get(id)} />;
       }
       if (part.state === "output-error") return <ProgressRow label="One outfit failed to load" />;
       return <OutfitSkeleton />;
     }
+
+    case "tool-record_feedback":
+      if (part.state === "output-available" && part.output.ok) return <ProgressRow label="Noted for next time" />;
+      if (part.state === "output-available" || part.state === "output-error") return null;
+      return <ProgressRow label="Noting that" running />;
 
     default:
       return null;

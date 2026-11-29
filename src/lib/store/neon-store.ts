@@ -4,8 +4,8 @@ import type { Pool } from "pg";
 import type { Files } from "files-sdk";
 import {
   EMPTY_PROFILE,
-  type Item, type NewItem, type NewOutfit, type NewReference, type Profile,
-  type Reference, type Store, type SuggestedOutfit,
+  type Item, type NewItem, type NewOutfit, type NewReference, type NewWear, type OutfitFeedback, type Profile,
+  type Reference, type Store, type SuggestedOutfit, type Wear,
 } from "./types";
 
 /**
@@ -45,16 +45,29 @@ const toReference = (r: ReferenceRow): Reference => ({
 type OutfitRow = {
   id: string; created_at: Date; request: string; title: string; item_ids: string[]; method: SuggestedOutfit["method"];
   reasoning: string; missing: string | null; workaround: string | null; stretch: boolean; replaces: string | null;
+  rating: OutfitFeedback["rating"] | null; rating_chips: OutfitFeedback["chips"]; rating_note: string; rated_at: Date | null;
 };
 const toOutfit = (r: OutfitRow): SuggestedOutfit => ({
   id: r.id, createdAt: iso(r.created_at), request: r.request, title: r.title, itemIds: r.item_ids,
   method: r.method, reasoning: r.reasoning, missing: r.missing, workaround: r.workaround,
   stretch: r.stretch, replaces: r.replaces,
+  feedback: r.rating
+    ? { rating: r.rating, chips: r.rating_chips, note: r.rating_note, at: iso(r.rated_at ?? r.created_at) }
+    : null,
+});
+
+type WearRow = { id: string; created_at: Date; worn_on: string; outfit_id: string | null; item_ids: string[] };
+const toWear = (r: WearRow): Wear => ({
+  id: r.id, createdAt: iso(r.created_at), wornOn: r.worn_on, outfitId: r.outfit_id, itemIds: r.item_ids,
 });
 
 const ITEM_COLS = "id, created_at, updated_at, image_id, status, fit_on_me, tags, embedding";
 const REF_COLS = "id, created_at, image_id, screenshot_id, who, annotation, pieces, key_pieces, formality, seasons, vibe, colors, embedding";
-const OUTFIT_COLS = "id, created_at, request, title, item_ids, method, reasoning, missing, workaround, stretch, replaces";
+const OUTFIT_COLS =
+  "id, created_at, request, title, item_ids, method, reasoning, missing, workaround, stretch, replaces, " +
+  "rating, rating_chips, rating_note, rated_at";
+// worn_on as text: pg turns a date into a JS Date at local midnight, which shifts the day across time zones.
+const WEAR_COLS = "id, created_at, worn_on::text AS worn_on, outfit_id, item_ids";
 const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
 
 export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
@@ -159,6 +172,11 @@ export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
       );
       return rows.map(toOutfit);
     },
+    async getOutfit(id) {
+      if (!isUuid(id)) return null;
+      const { rows } = await pool.query<OutfitRow>(`SELECT ${OUTFIT_COLS} FROM suggested_outfits WHERE id = $1`, [id]);
+      return rows[0] ? toOutfit(rows[0]) : null;
+    },
     async createOutfit(o: NewOutfit) {
       const { rows } = await pool.query<OutfitRow>(
         `INSERT INTO suggested_outfits (request, title, item_ids, method, reasoning, missing, workaround, stretch, replaces)
@@ -166,6 +184,35 @@ export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
         [o.request, o.title, o.itemIds, json(o.method), o.reasoning, o.missing, o.workaround, o.stretch, o.replaces],
       );
       return toOutfit(rows[0]);
+    },
+    async rateOutfit(id, f) {
+      if (!isUuid(id)) return null;
+      const { rows } = await pool.query<OutfitRow>(
+        `UPDATE suggested_outfits
+         SET rating = $2, rating_chips = $3, rating_note = $4, rated_at = CASE WHEN $2::text IS NULL THEN NULL ELSE now() END
+         WHERE id = $1 RETURNING ${OUTFIT_COLS}`,
+        [id, f?.rating ?? null, f?.chips ?? [], f?.note ?? ""],
+      );
+      return rows[0] ? toOutfit(rows[0]) : null;
+    },
+
+    async listWears(limit = 50) {
+      const { rows } = await pool.query<WearRow>(
+        `SELECT ${WEAR_COLS} FROM wears ORDER BY worn_on DESC, created_at DESC LIMIT $1`, [limit],
+      );
+      return rows.map(toWear);
+    },
+    async logWear(w: NewWear) {
+      const { rows } = await pool.query<WearRow>(
+        `INSERT INTO wears (worn_on, outfit_id, item_ids) VALUES ($1, $2, $3) RETURNING ${WEAR_COLS}`,
+        [w.wornOn, w.outfitId && isUuid(w.outfitId) ? w.outfitId : null, w.itemIds],
+      );
+      return toWear(rows[0]);
+    },
+    async deleteWear(id) {
+      if (!isUuid(id)) return false;
+      const { rowCount } = await pool.query("DELETE FROM wears WHERE id = $1", [id]);
+      return (rowCount ?? 0) > 0;
     },
 
     async getProfile() {

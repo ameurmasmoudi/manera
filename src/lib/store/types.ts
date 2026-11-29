@@ -46,6 +46,22 @@ export type Reference = {
 
 export type OutfitMethod = { color: string; silhouette: string };
 
+/** Rating UI (docs/agent-design.md, section 7). Chips are structured so code can count them. */
+export const RATINGS = ["good", "bad", "nuance"] as const;
+export type Rating = (typeof RATINGS)[number];
+export const FEEDBACK_CHIPS = [
+  "too formal", "too casual", "too boring", "too much", "colors off",
+  "wrong for weather", "fit looks off", "not me", "love one piece",
+] as const;
+export type FeedbackChip = (typeof FEEDBACK_CHIPS)[number];
+
+export type OutfitFeedback = {
+  rating: Rating;
+  chips: FeedbackChip[];
+  note: string;
+  at: string;
+};
+
 /** Every outfit the stylist proposes is stored, even ones the user ignores (fights repetition later). */
 export type SuggestedOutfit = {
   id: string;
@@ -59,6 +75,21 @@ export type SuggestedOutfit = {
   workaround: string | null;
   stretch: boolean;
   replaces: string | null;
+  /** null until the user rates it (in the card, or by telling the stylist). */
+  feedback: OutfitFeedback | null;
+};
+
+/**
+ * "I wore this" log. Incomplete by nature: not logged does NOT mean not worn.
+ * outfitId is null when the user logs a combination the stylist didn't suggest.
+ */
+export type Wear = {
+  id: string;
+  createdAt: string;
+  /** The user's local date, YYYY-MM-DD. */
+  wornOn: string;
+  outfitId: string | null;
+  itemIds: string[];
 };
 
 export type Profile = {
@@ -76,7 +107,9 @@ export const EMPTY_PROFILE: Profile = { styleLine: "", bodyNotes: "", tasteProfi
 export type NewItem = Omit<Item, "id" | "createdAt" | "updatedAt">;
 export type ItemPatch = Partial<Pick<Item, "status" | "fitOnMe" | "tags">>;
 export type NewReference = Omit<Reference, "id" | "createdAt">;
-export type NewOutfit = Omit<SuggestedOutfit, "id" | "createdAt">;
+export type NewOutfit = Omit<SuggestedOutfit, "id" | "createdAt" | "feedback">;
+export type NewFeedback = Omit<OutfitFeedback, "at">;
+export type NewWear = Omit<Wear, "id" | "createdAt">;
 
 export interface Store {
   listItems(): Promise<Item[]>;
@@ -92,7 +125,15 @@ export interface Store {
   deleteReference(id: string): Promise<boolean>;
 
   listOutfits(limit?: number): Promise<SuggestedOutfit[]>;
+  getOutfit(id: string): Promise<SuggestedOutfit | null>;
   createOutfit(outfit: NewOutfit): Promise<SuggestedOutfit>;
+  /** Replaces the outfit's feedback (null clears it). Returns null if the outfit doesn't exist. */
+  rateOutfit(id: string, feedback: NewFeedback | null): Promise<SuggestedOutfit | null>;
+
+  /** Newest first (by worn date, then logging time). */
+  listWears(limit?: number): Promise<Wear[]>;
+  logWear(wear: NewWear): Promise<Wear>;
+  deleteWear(id: string): Promise<boolean>;
 
   getProfile(): Promise<Profile>;
   updateProfile(patch: Partial<Profile>): Promise<Profile>;

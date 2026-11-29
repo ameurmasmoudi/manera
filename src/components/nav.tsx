@@ -2,10 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ChatCircleText, CoatHanger, ImagesSquare, UserCircle } from "@phosphor-icons/react";
+import { ChatCircleText, ClockCounterClockwise, CoatHanger, ImagesSquare, UserCircle } from "@phosphor-icons/react";
 
 const LINKS = [
   { href: "/stylist", label: "Stylist", Icon: ChatCircleText },
+  { href: "/history", label: "History", Icon: ClockCounterClockwise },
   { href: "/wardrobe", label: "Wardrobe", Icon: CoatHanger },
   { href: "/references", label: "Inspo", Icon: ImagesSquare },
   { href: "/profile", label: "Profile", Icon: UserCircle },
@@ -33,7 +34,7 @@ export function Nav() {
       </header>
 
       <nav className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-        <div className="grid grid-cols-4">
+        <div className="grid grid-cols-5">
           {LINKS.map(({ href, label, Icon }) => (
             <Link key={href} href={href}
               className={`flex flex-col items-center gap-0.5 py-2.5 text-[11px] ${active(href) ? "text-ink" : "text-muted"}`}>

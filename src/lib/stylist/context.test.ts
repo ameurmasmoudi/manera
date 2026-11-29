@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { renderContext, wardrobePool, wardrobeSummary } from "./context";
-import { item } from "@/lib/test/fixtures";
+import { item, outfit, wear } from "@/lib/test/fixtures";
 import { EMPTY_PROFILE } from "@/lib/store/types";
 
 test("the pool only contains available items", () => {
@@ -28,6 +28,7 @@ test("the context never includes unavailable items", () => {
     profile: { ...EMPTY_PROFILE, styleLine: "clean and relaxed" },
     items: [item({ id: "visible" }), item({ id: "hidden", status: "lent" })],
     outfits: [],
+    wears: [],
     season: "fall",
     weather: "clear, 12°C",
     now: new Date("2026-11-28T10:00:00Z"),
@@ -36,4 +37,41 @@ test("the context never includes unavailable items", () => {
   assert.doesNotMatch(text, /hidden \|/);
   assert.match(text, /clean and relaxed/);
   assert.match(text, /clear, 12°C/);
+});
+
+test("the context shows ratings with chips, notes and repeated patterns", () => {
+  const tee = item({ id: "tee", tags: { subcategory: "tee" } });
+  const at = "2026-11-25T00:00:00.000Z";
+  const text = renderContext({
+    profile: EMPTY_PROFILE,
+    items: [tee],
+    outfits: [
+      outfit({ title: "Safe navy", itemIds: ["tee"], feedback: { rating: "nuance", chips: ["too boring"], note: "fine but flat", at } }),
+      outfit({ title: "Grey on grey", itemIds: ["tee", "gone"], feedback: { rating: "bad", chips: ["too boring", "not me"], note: "", at } }),
+      outfit({ title: "Never rated" }),
+    ],
+    wears: [],
+    season: "fall",
+    weather: "clear",
+    now: new Date("2026-11-28T10:00:00Z"),
+  });
+  assert.match(text, /NUANCE: Safe navy .*white tee → too boring · "fine but flat"/);
+  assert.match(text, /BAD: Grey on grey .*white tee, deleted item → too boring, not me/);
+  assert.match(text, /Patterns: too boring ×2, not me ×1/);
+  assert.doesNotMatch(text, /: Never rated \(/);
+});
+
+test("the context lists recent wears and says the log is incomplete", () => {
+  const text = renderContext({
+    profile: EMPTY_PROFILE,
+    items: [item({ id: "jeans", tags: { category: "bottom", subcategory: "jeans", colors: [{ name: "blue", hex: "#33f", role: "primary" }] } })],
+    outfits: [],
+    wears: [wear({ wornOn: "2026-11-27", itemIds: ["jeans"] })],
+    season: "fall",
+    weather: "clear",
+    now: new Date("2026-11-28T10:00:00Z"),
+  });
+  assert.match(text, /- 2026-11-27: blue jeans/);
+  assert.match(text, /incomplete/);
+  assert.match(text, /Date: 2026-11-28 \(Saturday\)/);
 });

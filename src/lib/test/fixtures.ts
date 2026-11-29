@@ -1,4 +1,4 @@
-import type { Item, Reference } from "@/lib/store/types";
+import type { Item, Reference, SuggestedOutfit, Wear } from "@/lib/store/types";
 import type { TaggedItem } from "@/lib/tag-schema";
 
 export function tags(overrides: Partial<TaggedItem> = {}): TaggedItem {
@@ -63,4 +63,28 @@ export function reference(overrides: Partial<Reference> = {}): Reference {
     embedding: null,
     ...overrides,
   };
+}
+
+export function outfit(overrides: Partial<SuggestedOutfit> = {}): SuggestedOutfit {
+  n++;
+  return {
+    id: `outfit-${n}`,
+    createdAt: "2026-11-20T00:00:00.000Z",
+    request: "office",
+    title: `Outfit ${n}`,
+    itemIds: [],
+    method: { color: "tonal", silhouette: "loose top + slim bottom" },
+    reasoning: "Works.",
+    missing: null,
+    workaround: null,
+    stretch: false,
+    replaces: null,
+    feedback: null,
+    ...overrides,
+  };
+}
+
+export function wear(overrides: Partial<Wear> = {}): Wear {
+  n++;
+  return { id: `wear-${n}`, createdAt: "2026-11-27T08:00:00.000Z", wornOn: "2026-11-27", outfitId: null, itemIds: [], ...overrides };
 }

@@ -475,3 +475,24 @@ What got built, and the decisions made along the way. How to run it is in the RE
 **Not tested yet:** every call to Gemini (tagging, reference extraction, embeddings, both agents) needs the API key. The rest is covered by `npm test` and was smoke-tested without a key: pages render, APIs validate input, the stylist route returns the missing-key error.
 
 **Next:** step 1 (Neon store), step 4 (ratings good/bad/nuance on outfit cards), step 7 (evaluate_outfit with the playbook checks), then taste profile updates.
+
+## Build notes: step 4, ratings and wears (2026-11-29)
+
+**What the user does**
+- Every outfit card has **Good / Bad / Nuance**. Tapping saves right away; tapping the active one clears it.
+- Bad or Nuance opens the chips: too formal, too casual, too boring, too much, colors off, wrong for weather, fit looks off, not me, love one piece. A note field is optional for every rating.
+- **Wearing this** logs the outfit for the browser's local date, then suggests the laundry: tops, bottoms and full-body pieces are preselected, shoes/coats/accessories are not. The user confirms or says "Not now" (laundry stays suggest-only). Undo removes the log.
+- `/history` lists every suggestion by day (edited outfits show only their latest version), so ratings can happen the day after.
+- Saying "love option 3" in the chat works too: the agent calls `record_feedback` and the card updates.
+
+**Agent concepts in this step**
+- **Feedback loop:** ratings → stored → put back into the context on the next request. That is the simplest form of learning: no training, just better context.
+- **Code summarizes, the model reads:** chip counts ("too boring ×3") are computed in code (`chipCounts`), so the agent sees patterns without reading every rating.
+- **A first write tool:** `record_feedback` is the agent's only write, scoped to feedback the user just gave. Everything else stays suggest-only.
+- **Incomplete data on purpose:** the wear log says it is incomplete, so the agent never assumes "not logged = not worn". The 3-day repeat rule is loose.
+
+**Data:** migration `002_ratings_and_wears.sql`: rating, rating_chips, rating_note, rated_at on `suggested_outfits`; new `wears` table (worn_on date, outfit_id, item_ids copied from the outfit).
+
+**Context the agent now gets:** last 7 wears, last 12 rated outfits (rating, methods, pieces, chips, note) + chip counts, last 10 suggestions.
+
+**Not done yet:** "wearing this with changes" (quick swap before logging), logging an outfit the stylist didn't suggest, taste profile summaries from ratings (step 8).
