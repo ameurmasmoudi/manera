@@ -75,3 +75,15 @@ test("the context lists recent wears and says the log is incomplete", () => {
   assert.match(text, /incomplete/);
   assert.match(text, /Date: 2026-11-28 \(Saturday\)/);
 });
+
+test("the context includes the taste profile when one exists", () => {
+  const common = { profile: EMPTY_PROFILE, items: [], outfits: [], wears: [], season: "fall" as const, weather: "clear", now: new Date("2026-11-28T10:00:00Z") };
+  assert.match(renderContext(common), /Taste profile: not built yet/);
+  const text = renderContext({
+    ...common,
+    taste: { id: "t", createdAt: "2026-11-28T00:00:00.000Z", source: "ai", core: "Earth tones, one textured piece.", mood: "Wide trousers.", avoid: "Loud contrast.", summary: "" },
+  });
+  assert.match(text, /- Core: Earth tones, one textured piece\./);
+  assert.match(text, /- Current mood: Wide trousers\./);
+  assert.match(text, /- Avoid: Loud contrast\./);
+});

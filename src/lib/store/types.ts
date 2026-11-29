@@ -96,13 +96,29 @@ export type Profile = {
   /** Cold start: one line the user writes, refined later by ratings and references. */
   styleLine: string;
   bodyNotes: string;
-  /** Summarized taste profile (core / mood / avoid). Empty until the memory step exists. */
-  tasteProfile: string;
   /** Used for weather and hemisphere-aware seasons. Optional. */
   location: { label: string; lat: number; lon: number } | null;
 };
 
-export const EMPTY_PROFILE: Profile = { styleLine: "", bodyNotes: "", tasteProfile: "", location: null };
+export const EMPTY_PROFILE: Profile = { styleLine: "", bodyNotes: "", location: null };
+
+/**
+ * Taste profile (build step 8): written by the AI from ratings, wears and inspo; editable by the user.
+ *   core  → slow-changing taste, only moves on consistent patterns
+ *   mood  → what recent signals lean toward
+ *   avoid → what keeps getting rejected
+ * Every change is a new version, so a bad update can be rolled back.
+ */
+export type Taste = { core: string; mood: string; avoid: string };
+export const TASTE_SOURCES = ["ai", "user", "restore"] as const;
+export type TasteVersion = Taste & {
+  id: string;
+  createdAt: string;
+  /** "user" versions are the user's own words: the AI keeps them when it updates. */
+  source: (typeof TASTE_SOURCES)[number];
+  /** One line on what changed and why ("more texture: 4 good ratings on knit + corduroy"). */
+  summary: string;
+};
 
 export type NewItem = Omit<Item, "id" | "createdAt" | "updatedAt">;
 export type ItemPatch = Partial<Pick<Item, "status" | "fitOnMe" | "tags">>;
@@ -110,6 +126,7 @@ export type NewReference = Omit<Reference, "id" | "createdAt">;
 export type NewOutfit = Omit<SuggestedOutfit, "id" | "createdAt" | "feedback">;
 export type NewFeedback = Omit<OutfitFeedback, "at">;
 export type NewWear = Omit<Wear, "id" | "createdAt">;
+export type NewTasteVersion = Omit<TasteVersion, "id" | "createdAt">;
 
 export interface Store {
   listItems(): Promise<Item[]>;
@@ -134,6 +151,12 @@ export interface Store {
   listWears(limit?: number): Promise<Wear[]>;
   logWear(wear: NewWear): Promise<Wear>;
   deleteWear(id: string): Promise<boolean>;
+
+  /** Newest first: the first one is the current taste profile. */
+  listTasteVersions(limit?: number): Promise<TasteVersion[]>;
+  saveTasteVersion(version: NewTasteVersion): Promise<TasteVersion>;
+  /** New ratings + wears + saved references since a moment (null = ever). Decides when the AI updates the profile. */
+  countSignalsSince(since: string | null): Promise<number>;
 
   getProfile(): Promise<Profile>;
   updateProfile(patch: Partial<Profile>): Promise<Profile>;

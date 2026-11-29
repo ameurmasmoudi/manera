@@ -1,9 +1,11 @@
 import "server-only";
-import { APICallError } from "ai";
+import { APICallError, RetryError } from "ai";
 import { MissingKeyError } from "@/lib/ai/models";
 
 /** Turns known failures into clear JSON errors for the UI. */
-export function errorResponse(error: unknown, fallback = "Something went wrong. Check the server logs."): Response {
+export function errorResponse(caught: unknown, fallback = "Something went wrong. Check the server logs."): Response {
+  // After its automatic retries, the AI SDK wraps the last failure in a RetryError.
+  const error = RetryError.isInstance(caught) ? caught.lastError : caught;
   if (error instanceof MissingKeyError) {
     return Response.json({ error: error.message }, { status: 500 });
   }
@@ -11,7 +13,14 @@ export function errorResponse(error: unknown, fallback = "Something went wrong. 
   if (APICallError.isInstance(error) && error.statusCode === 429) {
     return Response.json({ error: "Gemini rate limit reached (free tier). Wait a minute and try again." }, { status: 429 });
   }
-  console.error(error);
+  // Google's side: the model is overloaded ("high demand"). Nothing to fix here, just retry later.
+  if (APICallError.isInstance(error) && (error.statusCode === 503 || error.statusCode === 500)) {
+    return Response.json({ error: "Gemini is overloaded right now (Google's side). Try again in a minute." }, { status: 503 });
+  }
+  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) {
+    return Response.json({ error: "Gemini took too long to answer. Try again in a minute." }, { status: 504 });
+  }
+  console.error(caught);
   return Response.json({ error: fallback }, { status: 500 });
 }
 

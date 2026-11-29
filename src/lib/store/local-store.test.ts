@@ -89,3 +89,21 @@ test("logs wears newest day first and deletes them", () =>
     assert.equal(await store.deleteWear(older.id), false);
     assert.equal((await store.listWears()).length, 1);
   }));
+
+test("taste versions: newest first, and signals are counted since a moment", () =>
+  withStore(async (store) => {
+    assert.equal(await store.countSignalsSince(null), 0);
+    const o = await store.createOutfit(newOutfit(["a"]));
+    await store.rateOutfit(o.id, { rating: "good", chips: [], note: "" });
+    await store.logWear({ wornOn: "2026-11-28", outfitId: o.id, itemIds: ["a"] });
+    assert.equal(await store.countSignalsSince(null), 2);
+
+    const v1 = await store.saveTasteVersion({ source: "ai", core: "earthy", mood: "texture", avoid: "logos", summary: "first" });
+    assert.equal(await store.countSignalsSince(v1.createdAt), 0);
+    await new Promise((r) => setTimeout(r, 5));
+    await store.logWear({ wornOn: "2026-11-29", outfitId: null, itemIds: ["a"] });
+    assert.equal(await store.countSignalsSince(v1.createdAt), 1);
+
+    const v2 = await store.saveTasteVersion({ source: "user", core: "earthy, wide trousers", mood: "", avoid: "", summary: "" });
+    assert.deepEqual((await store.listTasteVersions()).map((v) => v.id), [v2.id, v1.id]);
+  }));

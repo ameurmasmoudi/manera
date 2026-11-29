@@ -4,8 +4,8 @@ import type { Pool } from "pg";
 import type { Files } from "files-sdk";
 import {
   EMPTY_PROFILE,
-  type Item, type NewItem, type NewOutfit, type NewReference, type NewWear, type OutfitFeedback, type Profile,
-  type Reference, type Store, type SuggestedOutfit, type Wear,
+  type Item, type NewItem, type NewOutfit, type NewReference, type NewTasteVersion, type NewWear, type OutfitFeedback, type Profile,
+  type Reference, type Store, type SuggestedOutfit, type TasteVersion, type Wear,
 } from "./types";
 
 /**
@@ -66,6 +66,12 @@ const REF_COLS = "id, created_at, image_id, screenshot_id, who, annotation, piec
 const OUTFIT_COLS =
   "id, created_at, request, title, item_ids, method, reasoning, missing, workaround, stretch, replaces, " +
   "rating, rating_chips, rating_note, rated_at";
+type TasteRow = { id: string; created_at: Date; source: TasteVersion["source"]; core: string; mood: string; avoid: string; summary: string };
+const toTaste = (r: TasteRow): TasteVersion => ({
+  id: r.id, createdAt: iso(r.created_at), source: r.source, core: r.core, mood: r.mood, avoid: r.avoid, summary: r.summary,
+});
+const TASTE_COLS = "id, created_at, source, core, mood, avoid, summary";
+
 // worn_on as text: pg turns a date into a JS Date at local midnight, which shifts the day across time zones.
 const WEAR_COLS = "id, created_at, worn_on::text AS worn_on, outfit_id, item_ids";
 const isUuid = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -213,6 +219,30 @@ export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
       if (!isUuid(id)) return false;
       const { rowCount } = await pool.query("DELETE FROM wears WHERE id = $1", [id]);
       return (rowCount ?? 0) > 0;
+    },
+
+    async listTasteVersions(limit = 20) {
+      const { rows } = await pool.query<TasteRow>(
+        `SELECT ${TASTE_COLS} FROM taste_versions ORDER BY created_at DESC LIMIT $1`, [limit],
+      );
+      return rows.map(toTaste);
+    },
+    async saveTasteVersion(v: NewTasteVersion) {
+      const { rows } = await pool.query<TasteRow>(
+        `INSERT INTO taste_versions (source, core, mood, avoid, summary) VALUES ($1, $2, $3, $4, $5) RETURNING ${TASTE_COLS}`,
+        [v.source, v.core, v.mood, v.avoid, v.summary],
+      );
+      return toTaste(rows[0]);
+    },
+    async countSignalsSince(since) {
+      const t = since ?? "-infinity";
+      const { rows } = await pool.query<{ n: number }>(
+        `SELECT (SELECT count(*) FROM suggested_outfits WHERE rated_at > $1)
+              + (SELECT count(*) FROM wears WHERE created_at > $1)
+              + (SELECT count(*) FROM style_references WHERE created_at > $1) AS n`,
+        [t],
+      );
+      return Number(rows[0].n);
     },
 
     async getProfile() {

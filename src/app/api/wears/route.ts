@@ -1,5 +1,7 @@
 import { z } from "zod";
+import { after } from "next/server";
 import { getStore } from "@/lib/store";
+import { maybeUpdateTaste } from "@/lib/taste/update";
 import { isoDate, suggestLaundry } from "@/lib/feedback";
 import { itemName } from "@/lib/items";
 
@@ -18,6 +20,8 @@ export async function POST(request: Request) {
   const outfit = await store.getOutfit(parsed.data.outfitId);
   if (!outfit) return Response.json({ error: "Outfit not found." }, { status: 404 });
 
+  // Every signal may trigger a taste update; after() runs it once the response is sent.
+  after(maybeUpdateTaste);
   const wear = await store.logWear({ wornOn: parsed.data.wornOn, outfitId: outfit.id, itemIds: outfit.itemIds });
   const byId = new Map((await store.listItems()).map((i) => [i.id, i]));
   const laundry = outfit.itemIds.flatMap((id) => {

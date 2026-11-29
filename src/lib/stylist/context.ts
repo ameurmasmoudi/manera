@@ -1,5 +1,5 @@
 import "server-only";
-import { getStore, type Item, type Profile, type SuggestedOutfit, type Wear } from "@/lib/store";
+import { getStore, type Item, type Profile, type SuggestedOutfit, type TasteVersion, type Wear } from "@/lib/store";
 import { compactItemLine, itemName } from "@/lib/items";
 import { chipCounts } from "@/lib/feedback";
 import { seasonFor } from "@/lib/context/season";
@@ -32,13 +32,13 @@ export type StylistContext = {
 
 export async function buildStylistContext(now = new Date()): Promise<StylistContext> {
   const store = getStore();
-  const [profile, items, outfits, wears] = await Promise.all([
-    store.getProfile(), store.listItems(), store.listOutfits(60), store.listWears(WEARS_SHOWN),
+  const [profile, items, outfits, wears, [taste]] = await Promise.all([
+    store.getProfile(), store.listItems(), store.listOutfits(60), store.listWears(WEARS_SHOWN), store.listTasteVersions(1),
   ]);
   const season = seasonFor(now, profile.location?.lat ?? null);
   const weather = profile.location ? await getWeather(profile.location.lat, profile.location.lon) : null;
   return {
-    text: renderContext({ profile, items, outfits, wears, season, weather: weatherLine(weather), now }),
+    text: renderContext({ profile, taste, items, outfits, wears, season, weather: weatherLine(weather), now }),
     weather,
     today: now.toISOString().slice(0, 10),
   };
@@ -67,6 +67,8 @@ export function wardrobeSummary(items: Item[]): string {
 
 export function renderContext(input: {
   profile: Profile;
+  /** Current taste profile version, if one exists yet. */
+  taste?: TasteVersion;
   items: Item[];
   /** Newest first. Only the latest few are shown; older ones only count toward ratings. */
   outfits: SuggestedOutfit[];
@@ -75,7 +77,7 @@ export function renderContext(input: {
   weather: string;
   now: Date;
 }): string {
-  const { profile, items, outfits, wears, season, weather, now } = input;
+  const { profile, taste, items, outfits, wears, season, weather, now } = input;
   const pool = wardrobePool(items, season);
   const names = new Map(items.map((i) => [i.id, itemName(i.tags)]));
   const pieces = (ids: string[]) => ids.map((id) => names.get(id) ?? "deleted item").join(", ");
@@ -105,7 +107,12 @@ export function renderContext(input: {
   return `# About the user
 Style in their words: ${profile.styleLine || "not written yet (infer from the wardrobe)"}
 Body and fit notes: ${profile.bodyNotes || "none given"}
-Taste profile: ${profile.tasteProfile || "not built yet (it grows from ratings later)"}
+${taste
+  ? `Taste profile (learned from their ratings, wears and inspo, plus their own edits):
+- Core: ${taste.core}
+- Current mood: ${taste.mood}
+- Avoid: ${taste.avoid}`
+  : "Taste profile: not built yet (it grows from ratings). Go by the style line and the wardrobe."}
 
 # Today
 Date: ${now.toISOString().slice(0, 10)} (${now.toLocaleDateString("en", { weekday: "long", timeZone: "UTC" })}) · Season: ${season} · Weather: ${weather}

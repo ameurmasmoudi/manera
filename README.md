@@ -31,7 +31,7 @@ Design docs: [docs/agent-design.md](docs/agent-design.md), [docs/playbook.md](do
 | `/references` | Screenshots of outfits you like → Gemini extracts each outfit → searchable inspo | 3 |
 | `/stylist` | Chat with the stylist agent. Outfits come back as cards with photos, rating buttons and "Wearing this" | 6, 4 |
 | `/history` | Every suggested outfit by day: rate it after you wore it, log it as worn | 4 |
-| `/profile` | Style line, body notes, city for the weather | 6 |
+| `/profile` | Style line, body notes, city for the weather, and your taste profile (written by the AI, editable, with history) | 6, 8 |
 
 ## Scripts
 
@@ -60,6 +60,9 @@ src/lib/
   references/           screenshot → outfits (extract.ts), hybrid search (search.ts)
   context/              weather (Open-Meteo, free) and season
   agent/bare-loop.ts    step 5: the agent loop written by hand, read this first
+  taste/
+    evidence.ts         code half: gathers and counts ratings, wears, inspo for the AI
+    update.ts           AI half: writes core / mood / avoid, runs in the background every ~10 signals
   stylist/
     prompt.ts           the system prompt: role, voice, playbook, process, rules
     context.ts          what code puts in front of the agent each request
@@ -75,6 +78,7 @@ src/app/api/            route handlers (items, references, images, profile, styl
 
 Defaults to `gemini-3.8-flash` for everything and `gemini-embedding-001` (768 dims) for embeddings.
 Override in `.env.local` with `GEMINI_MODEL`, `GEMINI_AGENT_MODEL`, `GEMINI_EMBEDDING_MODEL`.
+If Gemini answers "high demand" (503) or hangs, that's Google's side: wait, or switch for a while, e.g. `GEMINI_AGENT_MODEL=gemini-3.5-flash-lite`.
 
 ## Storage
 

@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
+import { after } from "next/server";
 import { getStore } from "@/lib/store";
+import { maybeUpdateTaste } from "@/lib/taste/update";
 import { assertApiKey } from "@/lib/ai/models";
 import { embedText } from "@/lib/ai/embeddings";
 import { extractOutfits, referenceEmbeddingText } from "@/lib/references/extract";
@@ -22,6 +24,7 @@ export async function POST(request: Request) {
 
   try {
     assertApiKey();
+    after(maybeUpdateTaste); // saved inspo is a taste signal
     const store = getStore();
     const bytes = new Uint8Array(await image.arrayBuffer());
 

@@ -94,7 +94,7 @@ const names = (items: Item[]) => items.map((i) => itemName(i.tags)).join(", ");
 
 type Swatch = { h: number; s: number; l: number; name: string; item: Item };
 
-function colorKind(method: string) {
+export function colorKind(method: string) {
   const m = method.toLowerCase();
   if (m.includes("split")) return "split";
   if (m.includes("complement")) return "complementary";

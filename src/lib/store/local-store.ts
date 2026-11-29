@@ -4,8 +4,8 @@ import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import {
   EMPTY_PROFILE,
-  type Item, type NewItem, type NewOutfit, type NewReference, type NewWear, type Profile,
-  type Reference, type Store, type SuggestedOutfit, type Wear,
+  type Item, type NewItem, type NewOutfit, type NewReference, type NewTasteVersion, type NewWear, type Profile,
+  type Reference, type Store, type SuggestedOutfit, type TasteVersion, type Wear,
 } from "./types";
 
 /**
@@ -21,6 +21,7 @@ type DbFile = {
   references: Reference[];
   outfits: SuggestedOutfit[];
   wears: Wear[];
+  taste: TasteVersion[];
   profile: Profile;
 };
 
@@ -43,11 +44,12 @@ export function createLocalStore(root = path.join(process.cwd(), ".data")): Stor
         // Outfits saved before ratings existed have no feedback field.
         outfits: (data.outfits ?? []).map((o) => ({ ...o, feedback: o.feedback ?? null })),
         wears: data.wears ?? [],
+        taste: data.taste ?? [],
         profile: { ...EMPTY_PROFILE, ...data.profile },
       };
     } catch (e) {
       if ((e as NodeJS.ErrnoException).code === "ENOENT") {
-        return { items: [], references: [], outfits: [], wears: [], profile: { ...EMPTY_PROFILE } };
+        return { items: [], references: [], outfits: [], wears: [], taste: [], profile: { ...EMPTY_PROFILE } };
       }
       throw e;
     }
@@ -172,6 +174,24 @@ export function createLocalStore(root = path.join(process.cwd(), ".data")): Stor
         db.wears = db.wears.filter((w) => w.id !== id);
         return db.wears.length < before;
       });
+    },
+
+    async listTasteVersions(limit = 20) {
+      return (await read()).taste.slice(0, limit);
+    },
+    saveTasteVersion(v: NewTasteVersion) {
+      return mutate((db) => {
+        const created: TasteVersion = { ...v, id: randomUUID(), createdAt: now() };
+        db.taste.unshift(created);
+        return created;
+      });
+    },
+    async countSignalsSince(since) {
+      const db = await read();
+      const after = (t: string | null | undefined) => !!t && (!since || t > since);
+      return db.outfits.filter((o) => after(o.feedback?.at)).length +
+        db.wears.filter((w) => after(w.createdAt)).length +
+        db.references.filter((r) => after(r.createdAt)).length;
     },
 
     async getProfile() {

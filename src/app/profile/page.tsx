@@ -1,7 +1,9 @@
 import { Suspense } from "react";
 import { connection } from "next/server";
 import { getStore } from "@/lib/store";
+import { FIRST_UPDATE_AT, UPDATE_EVERY } from "@/lib/taste/evidence";
 import { ProfileForm } from "./profile-form";
+import { TasteSection } from "./taste-section";
 
 export default function ProfilePage() {
   return (
@@ -20,7 +22,16 @@ export default function ProfilePage() {
 // The header above is a static shell that shows instantly; this part streams in with live data.
 async function ProfileData() {
   await connection();
-  return <ProfileForm initial={await getStore().getProfile()} />;
+  const store = getStore();
+  const [profile, versions] = await Promise.all([store.getProfile(), store.listTasteVersions(20)]);
+  const lastAi = versions.find((v) => v.source === "ai");
+  const pending = await store.countSignalsSince(lastAi?.createdAt ?? null);
+  return (
+    <div className="flex flex-col gap-10">
+      <ProfileForm initial={profile} />
+      <TasteSection initial={{ versions, pending, updateAt: lastAi ? UPDATE_EVERY : FIRST_UPDATE_AT }} />
+    </div>
+  );
 }
 
 function FormSkeleton() {

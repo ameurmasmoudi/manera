@@ -523,3 +523,33 @@ What got built, and the decisions made along the way. How to run it is in the RE
 - **Stop rule in the prompt:** after two fix rounds, present the best version and say what's off, so the agent doesn't burn its step budget polishing.
 
 **Not done yet:** hard rules / pair rules (needs the "My rules" page), `length_on_me`, rule-of-thirds checks, overused/forgotten item hints.
+
+## Build notes: step 8, taste profile (2026-11-29)
+
+**Split between code and AI**
+
+| Job | Who | Where |
+|---|---|---|
+| Gather signals (ratings, chips, notes, wears, saved inspo, style line) | Code | `src/lib/taste/evidence.ts` |
+| Count patterns: ratings per color method and silhouette, colors and style tags in good vs bad outfits, chips, most-worn items, inspo vibes | Code | `buildEvidence` |
+| Mark what's new since the last update (what "current mood" follows) | Code | `since` |
+| **Write core / current mood / avoid + a one-line summary of what changed** | **AI** | `src/lib/taste/update.ts` |
+| Decide when: first profile after 3 signals, then every 10 | Code | `shouldUpdate` |
+| Version every change, roll back, keep the user's words | Code | `taste_versions` table |
+
+**How it runs**
+- After a rating, a wear, a saved reference or a stylist message, the route calls `after(maybeUpdateTaste)`: the update runs once the response is sent, so the user never waits. It only calls the AI when the threshold is reached, and one update runs at a time.
+- "Update now" on the profile page forces it (needs at least one new signal).
+- The AI **updates** the current profile instead of rewriting it: core only moves on 3+ consistent signals, mood follows recent signals, avoid lists concrete rejections.
+- The user's latest edit or restore is passed as "their own edits (true, keep them)". Restoring an old version copies it as the newest one; history is never rewritten.
+- The stylist reads the current version in its context (Core / Current mood / Avoid).
+
+**Agent concepts in this step**
+- **Long-term memory = a summary the agent writes for its future self.** No training, no vector store: a short, versioned text that goes back into the prompt.
+- **Background jobs:** memory updates don't belong in the request path. `after()` runs them after the response.
+- **Code counts, AI writes:** the model gets the numbers ready-made, so it describes real patterns instead of inventing them.
+- **Human override:** the user can edit or roll back what the AI wrote, and the AI keeps the user's words.
+
+**Tested for real (one Gemini call, synthetic ratings, cleaned up after):** gemini-3.8-flash was overloaded (503, then timeouts), so the run used gemini-3.5-flash-lite: 1.9 s. The test caught two issues, both fixed: a rolled-back edit was still passed as "the user's words" (now: latest edit *or* restore), and the AI wrote "style tags" in the profile (now forbidden: talk about clothes, not the app). Also added: a 45 s limit on the update, and clear messages for Gemini 503/timeouts (unwrapping the SDK's RetryError).
+
+**Not done yet:** learning hard rules with permission ("Never suggest it again?" after repeated rejections), the "My rules" page.
