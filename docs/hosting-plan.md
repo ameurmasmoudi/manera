@@ -104,3 +104,52 @@ Exact quotas change often; check each provider's current limits before building.
 | GitHub Models | Free access to big models, but low daily limits |
 | Ollama (local models) | Unlimited and private, but needs a decent GPU and can't run on free hosting |
 | Vercel Blob for photos | Works, but Neon Storage keeps database and files with one provider and branches together |
+
+## Status 2026-11-29: what changed and what's next
+
+Some of the plan above changed during the build. This section is the current truth.
+
+### How photos actually flow now
+- **Uploads go through the function, shrunk.** The browser resizes photos (items 1280 px, screenshots 1600 px, JPEG) and removes the background on the device. Each request carries one image, and the server refuses anything over 4 MB, so uploads stay under Vercel's 4.5 MB limit. There's no direct presigned upload.
+- **Sending a photo to Gemini doesn't count against the 4.5 MB limit:** it's an outgoing call from the function.
+- **Images download straight from the bucket.** `/api/images/[id]` answers with a redirect to a signed Neon storage link (valid 24 h, reused for 12 h so the browser cache stays useful). New uploads store `Cache-Control: immutable`. App URLs stay short because they also appear in the stylist's tool output.
+- **The stylist never sees photos:** it works from the text tags only.
+
+### Gemini free tier: measured, not guessed
+Measured on one logged eval run, plus the AI Studio rate-limit page:
+
+| Limit (gemini-3.5-flash-lite, per project, per model) | Value | What it means |
+|---|---|---|
+| Requests per minute | **15** | The only limit an eval run hits; the app never will (one message = 3-4 calls) |
+| Requests per day | **500**, resets at midnight Pacific | The real budget, shared by the app, local dev and evals |
+| Tokens per minute | not reached at 162k/min | Not a constraint |
+
+- One stylist message = 3-4 calls (draft → check → propose → reply). Tagging a photo = 1 call; reading an inspo screenshot = 1 call. Taste updates = 1 call every 10 ratings or wears. Embeddings run on a separate model with their own limit.
+- About 45% of input tokens were cached automatically by Gemini.
+- **Rule:** at most one full eval run a day (~85 calls); while iterating, run only the cases a change affects. Six full runs on 2026-11-29 used 485 of 500.
+- Other free models have their own quotas (limits are per model), an option if the budget ever gets tight.
+
+### Decision: a native Android app
+The user will use Manera on an Android phone, as a **native app** (React Native with Expo), not the web pages.
+
+- **Free all the way:** the app is built and installed on the phone directly (no store, no developer account). iPhone would have needed $99/year or reinstalling every 7 days.
+- **Lock:** an API key built into the app, checked by the backend on every request, stored as a Vercel environment variable (change it there and rebuild the app if it leaks). Valid because only the user installs the app; it would not be enough for a store app.
+- **Accepted costs:**
+  - The whole UI is rebuilt for the phone (8 screens); the backend stays.
+  - Background removal moves from the browser library to Android's on-device ML Kit subject segmentation, which needs a custom app build, not Expo Go.
+- **What carries over:** all the API routes (items, tagging, references, outfits, wears, profile, taste, stylist). The chat uses the AI SDK's `useChat`, which has an official Expo guide. Expo's image component can send the key with image requests.
+
+### Next steps (not started)
+1. **Backend first** (small, useful whichever way the app goes):
+   - the API-key check on all `/api/*` routes;
+   - a History endpoint, since the history page and its stats read the database directly today;
+   - lock or remove the web pages so the Vercel address doesn't expose the data.
+2. **Deploy to Vercel:**
+   - push the commits (7 are on `main`, not on GitHub yet);
+   - create the project from the GitHub repo;
+   - set the environment variables yourself (Neon, Gemini key, `GEMINI_MODEL=gemini-3.5-flash-lite` while 3.8 Flash is overloaded, the app key);
+   - run functions in **Frankfurt** (`fra1`), next to the Neon database in eu-central-1.
+3. **The Expo app:** plan it screen by screen before building.
+4. **Still open from earlier:**
+   - test with the real wardrobe;
+   - run the 4 new eval cases (named-in-laundry, named-off-season, nickname, ambiguous-piece) after the quota resets.

@@ -27,7 +27,7 @@ Design docs: [docs/agent-design.md](docs/agent-design.md), [docs/playbook.md](do
 |---|---|---|
 | `/add` | Photo → background removal on your device → Gemini tags it → you check the tags and tap the fit → saved | tagging pipeline |
 | `/wardrobe` | Grid of your items, filter by category, status (laundry, lent...), one tap "laundry done" | 2 |
-| `/wardrobe/[id]` | Edit status, fit and tags, or delete | 2 |
+| `/wardrobe/[id]` | Edit status, fit, tags and an optional nickname ("wedding blazer", understood by the stylist), or delete | 2 |
 | `/references` | Screenshots of outfits you like → Gemini extracts each outfit → searchable inspo | 3 |
 | `/stylist` | Chat with the stylist agent. Outfits come back as cards with photos, rating buttons and "Wearing this" | 6, 4 |
 | `/history` | Every suggested outfit by day: rate it after you wore it, log it as worn | 4 |
@@ -63,7 +63,7 @@ npm run eval -- --no-judge          # code checks only, fewer API calls
 npm run eval -- --label=new-prompt  # name the run
 ```
 
-Results go to `evals/results/` (git-ignored), with full transcripts that include every check's issues. One run uses about 30 to 40 Gemini calls. On the free tier, the runner waits and retries when it hits a rate limit.
+Results go to `evals/results/` (git-ignored), with full transcripts that include every check's issues. A full run uses about 85 Gemini calls (≈70 agent steps + 13 judge calls), and the free tier allows 500 a day for the whole key, shared with the app. Run the full set at most once a day; while iterating, use `--only` with the 2-3 cases a change affects. The runner waits and retries when it hits the 15-per-minute limit.
 
 ## How the code is organized
 
@@ -120,3 +120,5 @@ For risky schema changes, try them on a branch first: `neon checkout dev-<name> 
 
 Add the Neon variables from `.env.local` (`DATABASE_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
 `AWS_ENDPOINT_URL_S3`, `AWS_REGION`) and `GOOGLE_GENERATIVE_AI_API_KEY` to the Vercel project's environment variables.
+
+Not deployed yet. Before deploying: the app has no login, so the backend needs the API-key lock planned for the Android app, and functions should run in Frankfurt (`fra1`, next to Neon). See `docs/hosting-plan.md`, "Status 2026-11-29".
