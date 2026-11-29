@@ -23,18 +23,28 @@ test("the summary counts categories and names gaps", () => {
   assert.match(s, /No available bottom, shoes, outerwear/);
 });
 
-test("the context never includes unavailable items", () => {
+test("unavailable items stay off the wardrobe list, but are named with where they are", () => {
+  const winter = Array.from({ length: 12 }, (_, n) => item({ id: `w${n}`, tags: { seasons: ["winter", "fall"] } }));
   const text = renderContext({
     profile: { ...EMPTY_PROFILE, styleLine: "clean and relaxed" },
-    items: [item({ id: "visible" }), item({ id: "hidden", status: "lent" })],
+    items: [
+      item({ id: "visible", nickname: "wedding blazer", tags: { seasons: ["fall"] } }),
+      item({ id: "hidden", status: "lent", tags: { seasons: ["fall"] } }),
+      item({ id: "linen", tags: { subcategory: "linen shirt", seasons: ["summer"] } }),
+      item({ id: "gone", status: "retired" }),
+      ...winter,
+    ],
     outfits: [],
     wears: [],
     season: "fall",
     weather: "clear, 12°C",
     now: new Date("2026-11-28T10:00:00Z"),
   });
-  assert.match(text, /visible \|/);
+  assert.match(text, /visible \| top\/tee "wedding blazer" \|/); // the nickname is on the item line
   assert.doesNotMatch(text, /hidden \|/);
+  assert.match(text, /- hidden: .* → lent to someone: can't be used/);
+  assert.match(text, /- linen: .* → off-season \(summer piece\): usable if the user asks for it/);
+  assert.doesNotMatch(text, /gone/);
   assert.match(text, /clean and relaxed/);
   assert.match(text, /clear, 12°C/);
 });

@@ -24,11 +24,11 @@ const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : d);
 
 type ItemRow = {
   id: string; created_at: Date; updated_at: Date; image_id: string;
-  status: Item["status"]; fit_on_me: Item["fitOnMe"]; tags: Item["tags"]; embedding: number[] | null;
+  status: Item["status"]; fit_on_me: Item["fitOnMe"]; tags: Item["tags"]; nickname: string | null; embedding: number[] | null;
 };
 const toItem = (r: ItemRow): Item => ({
   id: r.id, createdAt: iso(r.created_at), updatedAt: iso(r.updated_at), imageId: r.image_id,
-  status: r.status, fitOnMe: r.fit_on_me, tags: r.tags, embedding: r.embedding,
+  status: r.status, fitOnMe: r.fit_on_me, tags: r.tags, nickname: r.nickname, embedding: r.embedding,
 });
 
 type ReferenceRow = {
@@ -61,7 +61,7 @@ const toWear = (r: WearRow): Wear => ({
   id: r.id, createdAt: iso(r.created_at), wornOn: r.worn_on, outfitId: r.outfit_id, itemIds: r.item_ids,
 });
 
-const ITEM_COLS = "id, created_at, updated_at, image_id, status, fit_on_me, tags, embedding";
+const ITEM_COLS = "id, created_at, updated_at, image_id, status, fit_on_me, tags, nickname, embedding";
 const REF_COLS = "id, created_at, image_id, screenshot_id, who, annotation, pieces, key_pieces, formality, seasons, vibe, colors, embedding";
 const OUTFIT_COLS =
   "id, created_at, request, title, item_ids, method, reasoning, missing, workaround, stretch, replaces, " +
@@ -102,9 +102,9 @@ export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
     },
     async createItem(item: NewItem) {
       const { rows } = await pool.query<ItemRow>(
-        `INSERT INTO items (image_id, status, fit_on_me, tags, embedding)
-         VALUES ($1, $2, $3, $4, $5) RETURNING ${ITEM_COLS}`,
-        [item.imageId, item.status, item.fitOnMe, json(item.tags), item.embedding],
+        `INSERT INTO items (image_id, status, fit_on_me, tags, nickname, embedding)
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING ${ITEM_COLS}`,
+        [item.imageId, item.status, item.fitOnMe, json(item.tags), item.nickname ?? null, item.embedding],
       );
       return toItem(rows[0]);
     },
@@ -117,10 +117,11 @@ export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
            fit_on_me = COALESCE($3, fit_on_me),
            tags      = COALESCE($4::jsonb, tags),
            embedding = CASE WHEN $5::boolean THEN $6::real[] ELSE embedding END,
+           nickname  = CASE WHEN $7::boolean THEN $8 ELSE nickname END,
            updated_at = now()
          WHERE id = $1 RETURNING ${ITEM_COLS}`,
         [id, patch.status ?? null, patch.fitOnMe ?? null, patch.tags ? json(patch.tags) : null,
-          "embedding" in patch, patch.embedding ?? null],
+          "embedding" in patch, patch.embedding ?? null, "nickname" in patch, patch.nickname ?? null],
       );
       return rows[0] ? toItem(rows[0]) : null;
     },

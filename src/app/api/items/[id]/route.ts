@@ -9,6 +9,8 @@ const patchSchema = z.object({
   status: z.enum(ITEM_STATUSES).optional(),
   fitOnMe: z.enum(FIT_ON_ME).optional(),
   tags: storedTagsSchema.optional(),
+  // Optional: empty means no nickname.
+  nickname: z.string().trim().max(60).nullable().optional().transform((v) => (v === undefined ? undefined : v || null)),
 });
 
 export async function GET(_req: Request, ctx: RouteContext<"/api/items/[id]">) {
@@ -24,10 +26,14 @@ export async function PATCH(request: Request, ctx: RouteContext<"/api/items/[id]
 
   try {
     const patch: Parameters<ReturnType<typeof getStore>["updateItem"]>[1] = { ...parsed.data };
-    // Edited tags change the item's meaning, so its embedding is refreshed.
-    if (parsed.data.tags) {
+    if (patch.nickname === undefined) delete patch.nickname;
+    // Edited tags or nickname change what the item "means", so its embedding is refreshed.
+    if (parsed.data.tags || parsed.data.nickname !== undefined) {
       try {
-        patch.embedding = await embedText(itemEmbeddingText(parsed.data.tags));
+        const current = await getStore().getItem(id);
+        if (!current) return Response.json({ error: "Not found." }, { status: 404 });
+        const nickname = parsed.data.nickname !== undefined ? parsed.data.nickname : current.nickname;
+        patch.embedding = await embedText(itemEmbeddingText(parsed.data.tags ?? current.tags, nickname));
       } catch (e) {
         console.warn("Embedding not refreshed:", e);
       }

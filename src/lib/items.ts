@@ -12,9 +12,10 @@ export function isNeutral(colorName: string): boolean {
 }
 
 /** The text we embed for an item. Same style as reference annotations, so they share a space. */
-export function itemEmbeddingText(tags: TaggedItem): string {
+export function itemEmbeddingText(tags: TaggedItem, nickname?: string | null): string {
   return [
     itemName(tags),
+    nickname ? `the user calls it "${nickname}"` : "",
     `${tags.cut} cut, ${tags.material}, ${tags.texture} ${tags.finish}`,
     tags.pattern !== "none" ? `${tags.pattern_scale} ${tags.pattern}` : "solid",
     tags.style_tags.join(", "),
@@ -32,7 +33,7 @@ export function compactItemLine(item: Item): string {
   const pattern = t.pattern === "none" ? "solid" : `${t.pattern_scale} ${t.pattern_intensity} ${t.pattern}`;
   return [
     item.id,
-    `${t.category}/${t.subcategory}`,
+    `${t.category}/${t.subcategory}${item.nickname ? ` "${item.nickname}"` : ""}`,
     colors,
     `cut ${t.cut}, fits me ${item.fitOnMe}, length ${t.length}`,
     `formality ${t.formality}, warmth ${t.warmth}`,

@@ -48,6 +48,14 @@ export async function buildStylistContext(now = new Date(), opts: { weather?: We
   };
 }
 
+const NOT_WEARABLE: Record<Exclude<Item["status"], "available">, string> = {
+  laundry: "in the laundry: can't be used",
+  lent: "lent to someone: can't be used",
+  repair: "at the repair shop: can't be used",
+  stored: "packed away: can't be used until the user unpacks it",
+  retired: "retired", // filtered out before use
+};
+
 export function wardrobePool(items: Item[], season: (typeof SEASONS)[number]): Item[] {
   const available = items.filter((i) => i.status === "available");
   const inSeason = available.filter((i) => i.tags.seasons.includes(season));
@@ -105,6 +113,14 @@ export function renderContext(input: {
 
   const today = now.toISOString().slice(0, 10);
   const label = (i: Item) => `${i.id} (${itemName(i.tags)})`;
+  // Owned but not on the list: so "my linen shirt" gets "it's a summer piece" or "it's in the wash",
+  // not a silent swap. Retired items are gone for good and stay out.
+  const elsewhere = items
+    .filter((i) => !pool.includes(i) && i.status !== "retired")
+    .map((i) => `- ${i.id}: ${itemName(i.tags)}${i.nickname ? ` "${i.nickname}"` : ""} → ${
+      i.status === "available" ? `off-season (${i.tags.seasons.join("/")} piece): usable if the user asks for it` : NOT_WEARABLE[i.status]
+    }`)
+    .join("\n");
   const rare = rarelyUsed(pool, outfits, wears, today);
   const heavy = overused(items, outfits).filter((i) => pool.includes(i));
   const usage = [
@@ -132,6 +148,9 @@ Date: ${now.toISOString().slice(0, 10)} (${now.toLocaleDateString("en", { weekda
 
 # Wardrobe (available items for this season, one per line: id | type | colors | fit | formality, warmth | pattern, material, texture | description)
 ${pool.length ? pool.map(compactItemLine).join("\n") : "EMPTY: the user has not added any available items yet. Tell them to add clothes first."}
+
+# Owned but not on the list above
+${elsewhere || "nothing"}
 
 Summary: ${wardrobeSummary(items)}
 

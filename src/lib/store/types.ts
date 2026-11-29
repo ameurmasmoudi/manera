@@ -17,6 +17,8 @@ export type Item = {
   status: ItemStatus;
   fitOnMe: (typeof FIT_ON_ME)[number];
   tags: TaggedItem;
+  /** The user's own name for it ("wedding blazer"), optional. Not an AI tag: only the user sets it. */
+  nickname?: string | null;
   /** Shared embedding space with references (powers "similar to this item"). */
   embedding: number[] | null;
 };
@@ -125,7 +127,7 @@ export type TasteVersion = Taste & {
 };
 
 export type NewItem = Omit<Item, "id" | "createdAt" | "updatedAt">;
-export type ItemPatch = Partial<Pick<Item, "status" | "fitOnMe" | "tags">>;
+export type ItemPatch = Partial<Pick<Item, "status" | "fitOnMe" | "tags" | "nickname">>;
 export type NewReference = Omit<Reference, "id" | "createdAt">;
 export type NewOutfit = Omit<SuggestedOutfit, "id" | "createdAt" | "feedback">;
 export type NewFeedback = Omit<OutfitFeedback, "at">;

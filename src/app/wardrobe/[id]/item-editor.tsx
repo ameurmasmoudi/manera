@@ -21,17 +21,18 @@ const STATUS_HELP: Record<ItemStatus, string> = {
   retired: "Gone for good. Kept for history only.",
 };
 
-export function ItemEditor({ id, image, initialTags, initialFit, initialStatus }: {
-  id: string; image: string; initialTags: TaggedItem; initialFit: Fit; initialStatus: ItemStatus;
+export function ItemEditor({ id, image, initialTags, initialFit, initialStatus, initialNickname }: {
+  id: string; image: string; initialTags: TaggedItem; initialFit: Fit; initialStatus: ItemStatus; initialNickname: string;
 }) {
   const router = useRouter();
   const [tags, setTags] = useState(initialTags);
   const [fitOnMe, setFitOnMe] = useState(initialFit);
   const [status, setStatus] = useState(initialStatus);
+  const [nickname, setNickname] = useState(initialNickname);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   // What's saved on the server right now, to know if there are unsaved changes.
-  const [base, setBase] = useState({ tags: initialTags, fitOnMe: initialFit, status: initialStatus });
-  const dirty = tags !== base.tags || fitOnMe !== base.fitOnMe || status !== base.status;
+  const [base, setBase] = useState({ tags: initialTags, fitOnMe: initialFit, status: initialStatus, nickname: initialNickname });
+  const dirty = tags !== base.tags || fitOnMe !== base.fitOnMe || status !== base.status || nickname.trim() !== base.nickname.trim();
   const set = <K extends keyof TaggedItem>(key: K, value: TaggedItem[K]) => setTags({ ...tags, [key]: value });
 
   async function save() {
@@ -40,9 +41,13 @@ export function ItemEditor({ id, image, initialTags, initialFit, initialStatus }
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       // Only send tags if they changed: editing tags re-computes the embedding.
-      body: JSON.stringify({ status, fitOnMe, ...(tags !== base.tags ? { tags } : {}) }),
+      body: JSON.stringify({
+        status, fitOnMe,
+        ...(tags !== base.tags ? { tags } : {}),
+        ...(nickname.trim() !== base.nickname.trim() ? { nickname: nickname.trim() } : {}),
+      }),
     });
-    if (res.ok) setBase({ tags, fitOnMe, status });
+    if (res.ok) setBase({ tags, fitOnMe, status, nickname });
     setState(res.ok ? "saved" : "error");
     router.refresh();
   }
@@ -76,6 +81,12 @@ export function ItemEditor({ id, image, initialTags, initialFit, initialStatus }
             </div>
             <p className="text-xs text-muted">{STATUS_HELP[status]}</p>
           </div>
+
+          <label className="flex flex-col gap-1.5">
+            <span className="label">Nickname <span className="font-normal text-muted">(optional)</span></span>
+            <input value={nickname} onChange={(e) => setNickname(e.target.value)} maxLength={60} placeholder="e.g. wedding blazer, the one from my sister" className="field" />
+            <span className="text-xs text-muted">Only if you call it something. The stylist understands it when you use it.</span>
+          </label>
 
           <FitPicker value={fitOnMe} onChange={setFitOnMe} />
 

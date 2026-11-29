@@ -79,6 +79,8 @@ export function baseWorld(today: string): World {
     id: id(key), createdAt: at(60), updatedAt: at(60), imageId: `${id(key)}.png`, status: "available", fitOnMe: fit, embedding: null,
     tags: tags({ fit_on_me_guess: fit, colors: [{ name: color[0], hex: color[1], role: "primary" }], style_tags: ["minimal"], ...t }),
   }));
+  // One nickname, like a user would set: "my wedding blazer" must find the navy blazer.
+  items.find((i) => i.id === id("navy-blazer"))!.nickname = "wedding blazer";
   const references: Reference[] = REFERENCES.map((r, n) => ({
     ...r, id: id(`ref-${n}`), createdAt: at(30 - n), imageId: `${id(`ref-${n}`)}.jpg`, screenshotId: `shot-${n}`, who: "only person", pieces: [], embedding: null,
   }));

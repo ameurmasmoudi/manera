@@ -593,3 +593,12 @@ Each run is saved with transcripts and compared with the last run of the same ca
 **Baseline → final (13 cases, 1 run each):** cases passed 12 → 12 (the remaining failure was the scorer bug, now fixed), case-specific judge 4.7 → 4.8 (the dip to 3.2 is what exposed the honesty problem), warnings left per outfit 0.50 → 0.26, rejected proposals 1 → 0, avg steps 4.2 → 4.0.
 
 **Limits:** one run per case is noisy (`--repeat=3` shows the spread). The judge is the same model family as the agent and sometimes misreads (it once said a warning was missing when it was there). The world is a test wardrobe, not the user's.
+
+## Finding the piece the user names (2026-11-29)
+
+The agent matches "my green overshirt" by reading the wardrobe list in its context (type, colors, material, description). There's no separate search. Three gaps were closed:
+1. **Owned but not wearable now.** Items in the laundry, lent, at repair, stored or off-season used to be invisible. Now they appear under "Owned but not on the list above" with where they are, so the agent says "it's in the wash" and offers the closest alternative instead of swapping silently. Off-season pieces can still be used if the user wants them. Retired items stay out.
+2. **Several matches** ("my jeans" with two pairs): build one option around each and say which is which; ask only if that's not possible. That costs one request, while asking first costs two.
+3. **Nickname** (optional, set on the item page): the user's own name for a piece ("wedding blazer"). It goes on the agent's item line and into the embedding. It's a column (`004_item_nickname.sql`), not an AI tag.
+
+Eval cases added (not run yet: daily budget): named-in-laundry, named-off-season, nickname, ambiguous-piece.

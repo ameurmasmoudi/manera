@@ -19,5 +19,5 @@ async function Item({ params }: { params: PageProps<"/wardrobe/[id]">["params"] 
   const { id } = await params;
   const item = await getStore().getItem(id);
   if (!item) notFound();
-  return <ItemEditor id={item.id} image={imageUrl(item.imageId)} initialTags={item.tags} initialFit={item.fitOnMe} initialStatus={item.status} />;
+  return <ItemEditor id={item.id} image={imageUrl(item.imageId)} initialTags={item.tags} initialFit={item.fitOnMe} initialStatus={item.status} initialNickname={item.nickname ?? ""} />;
 }

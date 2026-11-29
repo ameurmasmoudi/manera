@@ -69,7 +69,7 @@ async function embedCached(text: string) {
   return cache[text];
 }
 async function withEmbeddings(world: World) {
-  for (const i of world.items) i.embedding = await embedCached(itemEmbeddingText(i.tags));
+  for (const i of world.items) i.embedding = await embedCached(itemEmbeddingText(i.tags, i.nickname));
   for (const r of world.references) r.embedding = await embedCached(referenceEmbeddingText({ annotation: r.annotation, key_pieces: r.keyPieces, vibe: r.vibe }));
   await mkdir(path.dirname(cachePath), { recursive: true });
   await writeFile(cachePath, JSON.stringify(cache));
