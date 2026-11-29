@@ -496,3 +496,30 @@ What got built, and the decisions made along the way. How to run it is in the RE
 **Context the agent now gets:** last 7 wears, last 12 rated outfits (rating, methods, pieces, chips, note) + chip counts, last 10 suggestions.
 
 **Not done yet:** "wearing this with changes" (quick swap before logging), logging an outfit the stylist didn't suggest, taste profile summaries from ratings (step 8).
+
+## Build notes: step 7, evaluate_outfit (2026-11-29)
+
+**What it does:** the agent drafts an outfit, calls `evaluate_outfit`, fixes what comes back, then calls `propose_outfit`. All checks are plain code in `src/lib/stylist/evaluate.ts` (no model call, instant, free):
+
+| Check | How | Severity |
+|---|---|---|
+| Items | ids exist, available, one bottom, one pair of shoes (`validate.ts`) | fix |
+| Color | hex → hue; claimed method verified (tonal ≤35°, monochrome ≤20° + no light/dark clash, analogous ≤90°, complementary ≥140°, split, neutral + 1 accent); max 3 colors; accent on 2+ big pieces | warn (big-piece accent: note) |
+| Formality | spread 2 = label it as high-low, 3+ = too wide; items outside the occasion range | warn |
+| Pattern | >2 patterns; 2 need different scales, not both bold, a shared color. Small + quiet counts as solid | warn |
+| Texture | all-smooth outfits (stronger message for tonal/monochrome) | warn |
+| Silhouette | claimed method vs each item's `fit_on_me`; loose + loose with no structure | warn |
+| Weather | warmth vs ~temperature, no coat under 10°C, shorts under 15°C, rain vs `rain_ok` | warn (shoes: note) |
+| Repeat | same main pieces worn ≤3 days ago | fix |
+| | single pieces worn ≤3 days ago, combo suggested recently, combo rated bad | warn |
+| | combo rated good | note (a favorite, fine to bring back) |
+| Shoes | missing, formality off, visual weight vs bulk | note only, never fails an outfit |
+
+**Agent concepts in this step**
+- **Generate → verify:** the model is good at taste and bad at counting degrees on a color wheel or remembering Tuesday. Code checks, the model fixes. Errors come back as reasons ("teal and camel are 150° apart"), so the model knows *how* to fix.
+- **Severity levels** let code be strict where it should be (fix) and advisory where taste wins (warn: fix, or keep on purpose and explain).
+- **Belt and braces:** `propose_outfit` re-runs the checks and rejects "fix" issues itself, so the hard rules hold even if the agent skips the check.
+- **Tool context:** the weather and today's date reach the tools through `toolsContext` (set in `prepareCall`), not through the prompt. The model never sees it and can't get it wrong; no second weather fetch.
+- **Stop rule in the prompt:** after two fix rounds, present the best version and say what's off, so the agent doesn't burn its step budget polishing.
+
+**Not done yet:** hard rules / pair rules (needs the "My rules" page), `length_on_me`, rule-of-thirds checks, overused/forgotten item hints.

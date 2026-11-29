@@ -12,11 +12,11 @@ export async function POST(request: Request) {
   try {
     assertApiKey();
     // Code builds the context fresh on every request: wardrobe pool, weather, profile, recent outfits.
-    const context = await buildStylistContext();
+    const { text, weather, today } = await buildStylistContext();
     return createAgentUIStreamResponse({
       agent: stylistAgent,
       uiMessages: messages,
-      options: { context },
+      options: { context: text, checks: { weather, today } },
     });
   } catch (error) {
     return errorResponse(error, "The stylist failed to start.");

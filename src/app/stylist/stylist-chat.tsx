@@ -125,6 +125,16 @@ function AssistantPart({ part, replaced, agentFeedback }: {
       return <ProgressRow label={running} running />;
     }
 
+    case "tool-evaluate_outfit": {
+      if (part.state === "output-available") {
+        const { verdict, issues } = part.output;
+        const n = issues.filter((i) => i.severity !== "note").length;
+        return <ProgressRow label={verdict === "ok" ? "Checked an outfit, looks right" : `Checked an outfit, fixing ${n} ${n === 1 ? "thing" : "things"}`} />;
+      }
+      if (part.state === "output-error") return <ProgressRow label="Couldn't check an outfit, continuing" />;
+      return <ProgressRow label="Checking an outfit" running />;
+    }
+
     case "tool-propose_outfit": {
       if (part.state === "output-available") {
         // A rejected outfit goes back to the agent, which fixes it and tries again.

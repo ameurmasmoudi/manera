@@ -3,7 +3,7 @@ import { getStore, type Item, type Profile, type SuggestedOutfit, type Wear } fr
 import { compactItemLine, itemName } from "@/lib/items";
 import { chipCounts } from "@/lib/feedback";
 import { seasonFor } from "@/lib/context/season";
-import { getWeather, weatherLine } from "@/lib/context/weather";
+import { getWeather, weatherLine, type Weather } from "@/lib/context/weather";
 import type { SEASONS } from "@/lib/tag-schema";
 
 /**
@@ -22,14 +22,26 @@ const RECENT_SUGGESTIONS = 10;
 const RATED_SHOWN = 12;
 const WEARS_SHOWN = 7;
 
-export async function buildStylistContext(now = new Date()): Promise<string> {
+export type StylistContext = {
+  /** The text block appended to the system prompt. */
+  text: string;
+  /** Structured data the tools need (evaluate_outfit checks the weather; repeats need today's date). */
+  weather: Weather | null;
+  today: string;
+};
+
+export async function buildStylistContext(now = new Date()): Promise<StylistContext> {
   const store = getStore();
   const [profile, items, outfits, wears] = await Promise.all([
     store.getProfile(), store.listItems(), store.listOutfits(60), store.listWears(WEARS_SHOWN),
   ]);
   const season = seasonFor(now, profile.location?.lat ?? null);
   const weather = profile.location ? await getWeather(profile.location.lat, profile.location.lon) : null;
-  return renderContext({ profile, items, outfits, wears, season, weather: weatherLine(weather), now });
+  return {
+    text: renderContext({ profile, items, outfits, wears, season, weather: weatherLine(weather), now }),
+    weather,
+    today: now.toISOString().slice(0, 10),
+  };
 }
 
 export function wardrobePool(items: Item[], season: (typeof SEASONS)[number]): Item[] {

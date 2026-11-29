@@ -3,9 +3,12 @@ import { isStepCount, ToolLoopAgent, type InferAgentUIMessage } from "ai";
 import { z } from "zod";
 import { agentModel } from "@/lib/ai/models";
 import { BASE_INSTRUCTIONS, WRAP_UP_NOTE } from "./prompt";
-import { stylistTools } from "./tools";
+import { checksContextSchema, stylistTools } from "./tools";
 
-/** A normal request takes 6-8 steps; 12 leaves room without looping forever. */
+/**
+ * A normal request takes 4-6 steps (inspo, check, fix + re-check, propose, wrap up).
+ * 12 leaves room without looping forever, and stays under the free tier's requests per minute.
+ */
 export const MAX_STEPS = 12;
 
 /**
@@ -13,17 +16,22 @@ export const MAX_STEPS = 12;
  * src/lib/agent/bare-loop.ts, plus streaming, tool execution and stop conditions.
  *
  * Fixed parts (role, playbook, rules) live in BASE_INSTRUCTIONS.
- * The per-request context (wardrobe pool, weather, profile...) comes in as a call option.
+ * The per-request context (wardrobe pool, weather, profile...) comes in as a call option:
+ *   - as text appended to the instructions (what the model reads),
+ *   - as toolsContext for the tools that check outfits (what code reads; the model never sees it).
  */
 export const stylistAgent = new ToolLoopAgent({
   model: agentModel(),
   instructions: BASE_INSTRUCTIONS,
   tools: stylistTools,
   stopWhen: isStepCount(MAX_STEPS),
-  callOptionsSchema: z.object({ context: z.string() }),
+  // Placeholder required by the types: every call replaces it in prepareCall with today's real data.
+  toolsContext: { evaluate_outfit: { weather: null, today: "" }, propose_outfit: { weather: null, today: "" } },
+  callOptionsSchema: z.object({ context: z.string(), checks: checksContextSchema }),
   prepareCall: ({ options, ...settings }) => ({
     ...settings,
     instructions: `${BASE_INSTRUCTIONS}\n\n${options.context}`,
+    toolsContext: { evaluate_outfit: options.checks, propose_outfit: options.checks },
   }),
   // Last step: tools off, and the model is told to wrap up with what it has (partial results).
   prepareStep: ({ stepNumber, instructions }) => {

@@ -116,6 +116,8 @@ Tuck / front-tuck / untuck · roll or push sleeves · cuff trousers · open vs. 
 
 ## 2. Checks (for `evaluate_outfit`, done by code)
 
+Implemented in `src/lib/stylist/evaluate.ts` (step 7). Not yet: color proportion beyond the accent check, max-3-textures (only 3 texture values exist), `length_on_me`, hard rules and pair rules (the "My rules" page doesn't exist yet).
+
 | Check | How code does it | Result |
 |---|---|---|
 | **Color method matches claim** | Convert each item's hex to HSL. Ignore neutrals (low saturation or neutral tag). Tonal/monochrome: hues within ~15°. Analogous: hues within ~60°. Complementary: two hue groups ~150–210° apart. | Pass / "claimed tonal, but rust and teal are 160° apart" |

@@ -52,6 +52,7 @@ npm run build
 src/lib/
   tag-schema.ts         fixed tag vocabulary for items (zod)
   tagging.ts            photo → tags (Gemini vision)
+  color.ts              hex → hue math for the color checks
   items.ts              item names, embedding text, compact lines for the agent
   feedback.ts           rating validation, chip counts, laundry suggestion after a wear
   ai/                   model choice, embeddings
@@ -62,9 +63,10 @@ src/lib/
   stylist/
     prompt.ts           the system prompt: role, voice, playbook, process, rules
     context.ts          what code puts in front of the agent each request
-    tools.ts            search_references, propose_outfit, record_feedback
+    tools.ts            search_references, evaluate_outfit, propose_outfit, record_feedback
+    evaluate.ts         the playbook checks evaluate_outfit runs (color, formality, weather, repeats...)
     outfit-view.ts      outfit + items → what a card shows
-    validate.ts         checks code enforces on every outfit
+    validate.ts         hard checks on every outfit (ids exist, available, one bottom...)
     agent.ts            ToolLoopAgent: the same loop as bare-loop, plus streaming
 src/app/api/            route handlers (items, references, images, profile, stylist...)
 ```
