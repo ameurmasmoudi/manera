@@ -20,6 +20,10 @@ const EXT: Record<string, string> = { "image/png": "png", "image/jpeg": "jpg", "
 const IMAGE_ID = /^[0-9a-f-]{36}\.(png|jpg|webp)$/;
 const MEDIA: Record<string, string> = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" };
 
+/** Signed image links last a day; see imageLink. */
+export const LINK_TTL_S = 24 * 3600;
+const links = new Map<string, { url: string; until: number }>();
+
 const iso = (d: Date | string) => (d instanceof Date ? d.toISOString() : d);
 
 type ItemRow = {
@@ -265,7 +269,8 @@ export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
       const ext = EXT[mediaType];
       if (!ext) throw new Error(`Unsupported image type: ${mediaType}`);
       const id = `${randomUUID()}.${ext}`;
-      await (await getFiles()).upload(id, bytes, { contentType: mediaType });
+      // An image id never changes content, so browsers may keep it for good.
+      await (await getFiles()).upload(id, bytes, { contentType: mediaType, cacheControl: "private, max-age=31536000, immutable" });
       return id;
     },
     async getImage(id) {
@@ -278,8 +283,18 @@ export function createNeonStore(pool: Pool, bucket = "uploads"): Store {
         throw e;
       }
     },
+    async imageLink(id) {
+      if (!IMAGE_ID.test(id)) return null;
+      // Reuse a link while it has more than half its life left: a stable URL keeps the browser cache useful.
+      const cached = links.get(id);
+      if (cached && cached.until - Date.now() > LINK_TTL_S * 500) return cached.url;
+      const url = await (await getFiles()).url(id, { expiresIn: LINK_TTL_S });
+      links.set(id, { url, until: Date.now() + LINK_TTL_S * 1000 });
+      return url;
+    },
     async deleteImage(id) {
       if (!IMAGE_ID.test(id)) return;
+      links.delete(id);
       await (await getFiles()).delete(id);
     },
   };

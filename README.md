@@ -106,7 +106,8 @@ All data access goes through the `Store` interface in `src/lib/store/types.ts`. 
 - **Neon** when `DATABASE_URL` is set (`src/lib/store/neon-store.ts`): rows in Lakebase Postgres
   (`pg` driver over the pooled URL, with `attachDatabasePool` for Vercel Fluid compute),
   images in the Neon Object Storage bucket `uploads` (declared in `neon.ts`, accessed with files-sdk).
-  Rows keep only the image key; `/api/images/[id]` streams the bytes.
+  Rows keep only the image key. `/api/images/[id]` redirects to a signed bucket link (valid 24 h, reused for 12 h),
+  so images download straight from storage, not through the function. With the local store it serves the bytes.
 - **Local JSON** in `.data/` otherwise, for offline work. It refuses to run on Vercel.
 
 Schema lives in `db/migrations/*.sql`, applied in order by `npm run db:migrate` (tracked in `schema_migrations`).

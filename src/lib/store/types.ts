@@ -169,5 +169,10 @@ export interface Store {
 
   putImage(bytes: Uint8Array, mediaType: string): Promise<string>;
   getImage(id: string): Promise<{ bytes: Uint8Array; mediaType: string } | null>;
+  /**
+   * A temporary direct link to the image in the bucket, so the browser downloads it from storage
+   * instead of through our function. Only stores with a bucket have it (the local store serves bytes).
+   */
+  imageLink?(id: string): Promise<string | null>;
   deleteImage(id: string): Promise<void>;
 }
