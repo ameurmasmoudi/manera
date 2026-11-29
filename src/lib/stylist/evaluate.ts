@@ -4,6 +4,7 @@ import { NEUTRAL_COLORS } from "@/lib/tag-schema";
 import { groupHues, hexToHsl, hueDistance, hueSpread, meanHue } from "@/lib/color";
 import { itemName } from "@/lib/items";
 import { validateOutfit } from "./validate";
+import { overused } from "./usage";
 
 /**
  * evaluate_outfit (build step 7): the playbook checks from docs/playbook.md, section 2, done by code.
@@ -26,6 +27,8 @@ export type Evaluation = {
   issues: Issue[];
   /** Checks that ran and found nothing: tells the model what it can stop worrying about. */
   passed: Check[];
+  /** What the outfit really is. propose_outfit uses these when the claimed labels don't match. */
+  detected?: { color: string; silhouette: string | null };
 };
 
 export type EvaluateInput = {
@@ -81,7 +84,13 @@ export function evaluateOutfit(input: EvaluateInput): Evaluation {
 
   const failed = new Set(issues.map((i) => i.check));
   const verdict = issues.some((i) => i.severity === "fix") ? "fix" : issues.some((i) => i.severity === "warn") ? "warn" : "ok";
-  return { verdict, issues, passed: ran.filter((c) => !failed.has(c)) };
+  const { hued, groups } = colorAnalysis(outfit);
+  return {
+    verdict,
+    issues,
+    passed: ran.filter((c) => !failed.has(c)),
+    detected: { color: detectColorMethod(hued, groups), silhouette: detectSilhouette(outfit) },
+  };
 }
 
 type Found = Omit<Issue, "check">[];
@@ -101,12 +110,28 @@ export function colorKind(method: string) {
   if (m.includes("mono")) return "monochrome";
   if (m.includes("tonal") || m.includes("tone on tone")) return "tonal";
   if (m.includes("analog")) return "analogous";
-  if (m.includes("neutral") || m.includes("accent")) return "neutral_accent";
+  if (m.includes("accent")) return "neutral_accent";
+  if (m.includes("neutral")) return "all_neutrals";
   return "unknown";
 }
 
+/**
+ * What the colors actually are. Sent with every mismatch so the agent can simply relabel
+ * a good outfit instead of guessing labels round after round.
+ */
+function detectColorMethod(hued: Swatch[], groups: Swatch[][]): string {
+  const centers = groups.map((g) => meanHue(g.map((c) => c.h)));
+  if (groups.length === 0) return hued.length >= 2 && hueSpread(hued.map((c) => c.h)) <= 35 ? "tonal" : "all neutrals";
+  if (groups.length === 1) return hueSpread(hued.map((c) => c.h)) <= 35 ? "tonal" : "neutral + accent";
+  if (groups.length === 2) {
+    const d = hueDistance(centers[0], centers[1]);
+    return d >= 140 ? "complementary" : d <= 90 ? "analogous" : "two unrelated accents (no clean method)";
+  }
+  return "several colors (no clean method)";
+}
+
 /** Shoes are left out on purpose: they're picked last and never fail an outfit. */
-export function checkColor(outfit: Item[], method: string): Found {
+function colorAnalysis(outfit: Item[]) {
   const swatches: Swatch[] = outfit
     .filter((i) => i.tags.category !== "shoes")
     .flatMap((item) =>
@@ -122,8 +147,14 @@ export function checkColor(outfit: Item[], method: string): Found {
   // "Chromatic" = a real color in the playbook's sense: not on the neutral list.
   const chromatic = hued.filter((c) => !NEUTRAL_COLORS.includes(c.name));
   const groups = groupHues(chromatic);
+  return { swatches, hued, chromatic, groups };
+}
+
+export function checkColor(outfit: Item[], method: string): Found {
+  const { swatches, hued, chromatic, groups } = colorAnalysis(outfit);
   const groupNames = (g: Swatch[][]) => g.map((x) => [...new Set(x.map((c) => c.name))].join("/")).join(", ");
   const found: Found = [];
+  const reads = ` It reads as ${detectColorMethod(hued, groups)}: relabel it if the outfit is good, or change a piece.`;
 
   if (groups.length > 3) found.push(warn(`${groups.length} different colors (${groupNames(groups)}). Max 3 non-neutral colors.`));
 
@@ -135,24 +166,24 @@ export function checkColor(outfit: Item[], method: string): Found {
 
   switch (colorKind(method)) {
     case "tonal":
-      if (hued.length === 0) found.push(warn("Claimed tonal, but every piece is black/white/grey: call it monochrome or neutral."));
-      else if (hueSpread(hued.map((c) => c.h)) > 35) found.push(warn(`Claimed tonal, but ${farthest(hued)}. Tonal = shades of one hue.`));
+      if (hued.length === 0) found.push(warn("Claimed tonal, but every piece is black/white/grey." + reads));
+      else if (hueSpread(hued.map((c) => c.h)) > 35) found.push(warn(`Claimed tonal, but ${farthest(hued)}. Tonal = shades of one hue.` + reads));
       break;
     case "monochrome": {
       const lights = swatches.map((c) => c.l);
-      if (hued.length && hueSpread(hued.map((c) => c.h)) > 20) found.push(warn(`Claimed monochrome, but ${farthest(hued)}.`));
+      if (hued.length && hueSpread(hued.map((c) => c.h)) > 20) found.push(warn(`Claimed monochrome, but ${farthest(hued)}.` + reads));
       else if (lights.length && Math.max(...lights) - Math.min(...lights) > 0.5)
-        found.push(warn("Claimed monochrome, but it mixes very light and very dark pieces: that's contrast, not one color."));
+        found.push(warn("Claimed monochrome, but it mixes very light and very dark pieces: that's contrast, not one color." + reads));
       break;
     }
     case "analogous":
-      if (groups.length < 2) found.push(warn("Claimed analogous, but there's at most one non-neutral color: that's neutral + accent."));
+      if (groups.length < 2) found.push(warn("Claimed analogous, but there's at most one non-neutral color." + reads));
       else if (hueSpread(groups.map((g) => meanHue(g.map((c) => c.h)))) > 90)
-        found.push(warn(`Claimed analogous, but ${farthest(chromatic)}. Analogous colors are neighbors (within ~60-90°).`));
+        found.push(warn(`Claimed analogous, but ${farthest(chromatic)}. Analogous colors are neighbors (within ~60-90°).` + reads));
       break;
     case "neutral_accent": {
-      if (groups.length === 0) found.push(warn("Claimed neutral + accent, but there's no accent color: it's all neutrals. Relabel or add one colored piece."));
-      if (groups.length > 1) found.push(warn(`Claimed neutral + 1 accent, but there are ${groups.length} colors (${groupNames(groups)}).`));
+      if (groups.length === 0) found.push(warn("Claimed neutral + accent, but there's no accent color." + reads));
+      if (groups.length > 1) found.push(warn(`Claimed neutral + 1 accent, but there are ${groups.length} colors (${groupNames(groups)}).` + reads));
       if (groups.length === 1) {
         const accentItems = [...new Set(groups[0].map((c) => c.item))].filter(isLarge);
         if (accentItems.length >= 2)
@@ -162,10 +193,13 @@ export function checkColor(outfit: Item[], method: string): Found {
       }
       break;
     }
+    case "all_neutrals":
+      if (groups.length > 0) found.push(warn(`Claimed all neutrals, but ${groupNames(groups)} ${groups.length > 1 ? "are colors" : "is a color"}.` + reads));
+      break;
     case "complementary": {
       const centers = groups.map((g) => meanHue(g.map((c) => c.h)));
       if (groups.length < 2 || hueSpread(centers) < 140)
-        found.push(warn(`Claimed complementary, but there are no opposite colors${chromatic.length > 1 ? ` (${farthest(chromatic)})` : ""}. Opposites are ~180° apart.`));
+        found.push(warn(`Claimed complementary, but there are no opposite colors${chromatic.length > 1 ? ` (${farthest(chromatic)})` : ""}. Opposites are ~180° apart.` + reads));
       break;
     }
     case "split": {
@@ -174,7 +208,7 @@ export function checkColor(outfit: Item[], method: string): Found {
         const others = centers.filter((_, j) => j !== i);
         return others.filter((h) => hueDistance(base, h) >= 120 && hueDistance(base, h) <= 175).length >= 2;
       });
-      if (!ok) found.push(warn("Claimed split-complementary, but the colors aren't one hue + the two neighbors of its opposite."));
+      if (!ok) found.push(warn("Claimed split-complementary, but the colors aren't one hue + the two neighbors of its opposite." + reads));
       break;
     }
     default:
@@ -238,6 +272,21 @@ export function checkTexture(outfit: Item[], colorMethod: string): Found {
 // ---------- silhouette ----------
 
 /** Uses each item's "fits me" value (user-confirmed), not its cut. */
+/** What the silhouette actually is, from each item's "fits me". null for full-body or incomplete outfits. */
+export function detectSilhouette(outfit: Item[]): string | null {
+  const top = outfit.find((i) => i.tags.category === "top");
+  const bottom = outfit.find((i) => i.tags.category === "bottom");
+  const outer = outfit.find((i) => i.tags.category === "outerwear");
+  if (!top || !bottom || outfit.some((i) => i.tags.category === "full_body")) return null;
+  const topLoose = LOOSE.has(top.fitOnMe) || (outer ? LOOSE.has(outer.fitOnMe) : false);
+  const bottomLoose = LOOSE.has(bottom.fitOnMe);
+  if (outer?.tags.length === "long" && !LOOSE.has(top.fitOnMe) && !bottomLoose) return "long layer over column";
+  if (topLoose && bottomLoose) return "relaxed all over";
+  if (topLoose) return "loose top + slim bottom";
+  if (bottomLoose) return "fitted top + wide bottom";
+  return "straight and regular";
+}
+
 export function checkSilhouette(outfit: Item[], method: string): Found {
   if (outfit.some((i) => i.tags.category === "full_body")) return [];
   const top = outfit.find((i) => i.tags.category === "top");
@@ -253,16 +302,19 @@ export function checkSilhouette(outfit: Item[], method: string): Found {
     outfit.some((i) => i.tags.category === "shoes" && i.tags.visual_weight === "heavy");
   const m = method.toLowerCase();
   const found: Found = [];
+  const reads = ` It reads as ${detectSilhouette(outfit)}: relabel it if the outfit is good.`;
 
-  if (m.includes("long") || m.includes("column")) {
-    if (!outer || outer.tags.length !== "long") found.push(warn("Claimed long layer over a column, but there's no long outer layer."));
-    if (LOOSE.has(top.fitOnMe) || bottomLoose) found.push(warn(`Claimed long layer over a column, but the base isn't slim (${fits}).`));
+  if (m.includes("straight") || m.includes("regular") || m.includes("clean")) {
+    if (topLoose || bottomLoose) found.push(warn(`Claimed straight and regular, but ${fits}.` + reads));
+  } else if (m.includes("long") || m.includes("column")) {
+    if (!outer || outer.tags.length !== "long") found.push(warn("Claimed long layer over a column, but there's no long outer layer." + reads));
+    if (LOOSE.has(top.fitOnMe) || bottomLoose) found.push(warn(`Claimed long layer over a column, but the base isn't slim (${fits}).` + reads));
   } else if (m.includes("relaxed") || m.includes("loose all")) {
-    if (!topLoose || !bottomLoose) found.push(warn(`Claimed relaxed all over, but ${fits}.`));
+    if (!topLoose || !bottomLoose) found.push(warn(`Claimed relaxed all over, but ${fits}.` + reads));
   } else if (m.includes("fitted") || m.includes("wide")) {
-    if (LOOSE.has(top.fitOnMe) || !bottomLoose) found.push(warn(`Claimed fitted top + wide bottom, but ${fits}.`));
+    if (LOOSE.has(top.fitOnMe) || !bottomLoose) found.push(warn(`Claimed fitted top + wide bottom, but ${fits}.` + reads));
   } else if (m.includes("loose") || m.includes("slim")) {
-    if (!topLoose || bottomLoose) found.push(warn(`Claimed loose top + slim bottom, but ${fits}.`));
+    if (!topLoose || bottomLoose) found.push(warn(`Claimed loose top + slim bottom, but ${fits}.` + reads));
   } else {
     found.push(note(`Unknown silhouette method "${method}": not verified.`));
   }
@@ -351,6 +403,10 @@ export function checkRepeat(outfit: Item[], input: Pick<EvaluateInput, "items" |
   } else if (recent) {
     found.push(warn(`Suggested recently as "${recent.title}". Change a piece unless repeating it is the point.`));
   }
+
+  // Same piece in outfit after outfit: the rest of the wardrobe gets ignored.
+  const heavy = overused(input.items, input.outfits, input.replaces).filter((i) => outfit.includes(i));
+  if (heavy.length) found.push(warn(`${names(heavy)}: in 3+ of the last 10 suggestions. Use an alternative if one works as well.`));
   return found;
 }
 

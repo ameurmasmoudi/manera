@@ -87,3 +87,12 @@ test("the context includes the taste profile when one exists", () => {
   assert.match(text, /- Current mood: Wide trousers\./);
   assert.match(text, /- Avoid: Loud contrast\./);
 });
+
+test("the context shows wardrobe usage hints as a small edge", () => {
+  const text = renderContext({
+    profile: EMPTY_PROFILE, items: [item({ id: "forgotten", tags: { subcategory: "linen shirt" } })],
+    outfits: [], wears: [], season: "fall", weather: "clear", now: new Date("2026-11-28T10:00:00Z"),
+  });
+  assert.match(text, /Rarely used lately: forgotten \(white linen shirt\)\. Small edge only/);
+  assert.match(text, /Never force one in/);
+});

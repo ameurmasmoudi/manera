@@ -16,17 +16,27 @@ export type ReferenceFilters = {
   vibe?: string[];
 };
 
+/**
+ * No piece list on purpose: a list of garments reads as a shopping list / template,
+ * and the agent then rebuilds someone else's outfit instead of using the user's clothes.
+ */
 export type ReferenceHit = {
   id: string;
   annotation: string;
-  key_pieces: string[];
   vibe: string[];
   formality: number;
   seasons: string[];
   match_score: number | null;
 };
 
-export type SearchResult = { results: ReferenceHit[]; hint?: string };
+export type SearchResult = { results: ReferenceHit[]; how_to_use?: string; hint?: string };
+
+/** Sent with every result: guidance in the tool output is read right when it matters. */
+export const HOW_TO_USE =
+  "Ideas, not templates. Take one idea (a color method, a proportion, a styling tweak) and apply it to the user's own clothes. " +
+  "Don't recreate the outfit or hunt for look-alike pieces. If you use an idea, set inspired_by to that reference id.";
+export const DEFAULT_LIMIT = 3;
+export const MAX_LIMIT = 5;
 
 /** Below this, a "match" is mostly noise. */
 export const MIN_SCORE = 0.35;
@@ -37,7 +47,7 @@ export function searchReferences(
   refs: Reference[],
   opts: ReferenceFilters & { queryVector?: number[] | null; limit?: number },
 ): SearchResult {
-  const limit = Math.min(Math.max(opts.limit ?? 8, 1), 15);
+  const limit = Math.min(Math.max(opts.limit ?? DEFAULT_LIMIT, 1), MAX_LIMIT);
   const vibe = opts.vibe?.map((v) => v.toLowerCase());
 
   const filtered = refs.filter(
@@ -63,14 +73,13 @@ export function searchReferences(
   const results = ranked.slice(0, limit).map(({ ref, score }) => ({
     id: ref.id,
     annotation: ref.annotation,
-    key_pieces: ref.keyPieces,
     vibe: ref.vibe,
     formality: ref.formality,
     seasons: ref.seasons,
     match_score: score === null ? null : Math.round(score * 100) / 100,
   }));
 
-  if (results.length > 0) return { results };
+  if (results.length > 0) return { results, how_to_use: HOW_TO_USE };
   return { results, hint: emptyHint(refs.length, filtered.length, opts) };
 }
 

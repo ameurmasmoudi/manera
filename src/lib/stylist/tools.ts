@@ -21,8 +21,8 @@ export const checksContextSchema = z.object({
   today: z.string(),
 });
 
-const COLOR_METHOD = z.string().describe("tonal, monochrome, analogous, neutral + accent, complementary, split-complementary");
-const SILHOUETTE_METHOD = z.string().describe("loose top + slim bottom, fitted top + wide bottom, relaxed all over, long layer over column");
+const COLOR_METHOD = z.string().describe("all neutrals, tonal, monochrome, analogous, neutral + accent, complementary, split-complementary");
+const SILHOUETTE_METHOD = z.string().describe("straight and regular, loose top + slim bottom, fitted top + wide bottom, relaxed all over, long layer over column");
 
 async function runChecks(
   input: { item_ids: string[]; color_method: string; silhouette_method: string; formality_min?: number; formality_max?: number; replaces?: string },
@@ -49,9 +49,9 @@ async function runChecks(
 
 export const searchReferencesTool = tool({
   description:
-    "Search the user's saved style references (outfits they screenshotted because they liked them). " +
-    "Use a natural-language query for the vibe, filters for exact constraints, or similar_to_item to find looks built around a wardrobe item. " +
-    "Returns short annotations with a match_score (higher is closer).",
+    "Search the user's saved inspo (outfits they screenshotted because they liked them) for ONE idea for one option. " +
+    "Use it for vague or open requests ('surprise me', 'something new') and when the user mentions inspo; skip it for specific requests " +
+    "(their taste profile already summarizes the inspo). Results are ideas, not outfits to recreate.",
   inputSchema: z.object({
     query: z.string().optional().describe("e.g. 'relaxed smart casual, earth tones, layered'"),
     similar_to_item: z.string().optional().describe("A wardrobe item id: find references featuring something like it."),
@@ -59,7 +59,7 @@ export const searchReferencesTool = tool({
     formality_min: z.number().int().min(1).max(5).optional(),
     formality_max: z.number().int().min(1).max(5).optional(),
     vibe: z.array(z.string()).optional().describe("Lowercase style words, matches any."),
-    limit: z.number().int().min(1).max(15).optional().describe("Default 8."),
+    limit: z.number().int().min(1).max(5).optional().describe("Default 3."),
   }),
   execute: async (input) => {
     const store = getStore();
@@ -82,6 +82,23 @@ export const searchReferencesTool = tool({
     return searchReferences(refs, { queryVector, season: input.season, formality, vibe: input.vibe, limit: input.limit });
   },
 });
+
+/**
+ * The card shows the method, so it must be true. If the check says the claim doesn't match the clothes,
+ * code swaps in what the outfit really is (when that's a clean, named method).
+ */
+function honestLabels(
+  input: { color_method: string; silhouette_method: string },
+  evaluation: ReturnType<typeof evaluateOutfit>,
+): { color: string; silhouette: string } {
+  const mismatch = (check: string) => evaluation.issues.some((i) => i.check === check && i.message.startsWith("Claimed"));
+  const clean = (label: string | null | undefined): label is string => !!label && !label.includes("(");
+  const d = evaluation.detected;
+  return {
+    color: mismatch("color") && clean(d?.color) ? d.color : input.color_method,
+    silhouette: mismatch("silhouette") && clean(d?.silhouette) ? d.silhouette : input.silhouette_method,
+  };
+}
 
 export const evaluateOutfitTool = tool({
   description:
@@ -116,6 +133,7 @@ export const proposeOutfitTool = tool({
     workaround: z.string().optional().describe("How to manage without the missing piece"),
     stretch: z.boolean().optional().describe("True if this is the one bolder, outside-the-comfort-zone option"),
     replaces: z.string().optional().describe("outfit_id of an earlier outfit this edits (follow-up edits only)"),
+    inspired_by: z.string().optional().describe("Reference id, ONLY if a saved reference shaped this outfit. At most one option per request."),
   }),
   contextSchema: checksContextSchema,
   execute: async (input, { context }) => {
@@ -125,11 +143,15 @@ export const proposeOutfitTool = tool({
     const errors = evaluation.issues.filter((i) => i.severity === "fix").map((i) => i.message);
     if (errors.length) return { ok: false as const, errors };
 
+    // An unknown reference id is dropped rather than failing the outfit: it's a label, not a constraint.
+    const inspiredBy = input.inspired_by && (await getStore().listReferences()).some((r) => r.id === input.inspired_by)
+      ? input.inspired_by
+      : null;
     const outfit = await getStore().createOutfit({
       request: input.occasion,
       title: input.title,
       itemIds: input.item_ids,
-      method: { color: input.color_method, silhouette: input.silhouette_method },
+      method: { ...honestLabels(input, evaluation), inspiredBy },
       reasoning: input.reasoning,
       missing: input.missing ?? null,
       workaround: input.workaround ?? null,

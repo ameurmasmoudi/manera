@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { Lightning, Warning } from "@phosphor-icons/react";
+import { ImagesSquare, Lightning, Warning } from "@phosphor-icons/react";
 import type { OutfitView } from "@/lib/stylist/outfit-view";
 import type { OutfitFeedback } from "@/lib/store/types";
 import { OutfitFeedbackBar } from "./outfit-feedback";
@@ -31,6 +31,11 @@ export function OutfitCard({ outfit, replaced, feedback, wornOn }: {
           {outfit.stretch && (
             <span className="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-xs text-accent">
               <Lightning size={12} weight="fill" />Stretch
+            </span>
+          )}
+          {outfit.inspired_by && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-bg px-2 py-0.5 text-xs text-muted shadow-[0_0_0_1px_var(--line)]">
+              <ImagesSquare size={12} />From your inspo
             </span>
           )}
           {replaced && <span className="text-xs text-muted">Replaced below</span>}

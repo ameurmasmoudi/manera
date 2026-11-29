@@ -2,6 +2,7 @@ import "server-only";
 import { getStore, type Item, type Profile, type SuggestedOutfit, type TasteVersion, type Wear } from "@/lib/store";
 import { compactItemLine, itemName } from "@/lib/items";
 import { chipCounts } from "@/lib/feedback";
+import { overused, rarelyUsed } from "./usage";
 import { seasonFor } from "@/lib/context/season";
 import { getWeather, weatherLine, type Weather } from "@/lib/context/weather";
 import type { SEASONS } from "@/lib/tag-schema";
@@ -99,6 +100,15 @@ export function renderContext(input: {
       ].filter(Boolean).join("\n")
     : "no ratings yet";
 
+  const today = now.toISOString().slice(0, 10);
+  const label = (i: Item) => `${i.id} (${itemName(i.tags)})`;
+  const rare = rarelyUsed(pool, outfits, wears, today);
+  const heavy = overused(items, outfits).filter((i) => pool.includes(i));
+  const usage = [
+    rare.length ? `Rarely used lately: ${rare.map(label).join(", ")}. Small edge only: if one fits the request as well as the alternatives, pick it. Never force one in.` : "",
+    heavy.length ? `Suggested a lot lately: ${heavy.map(label).join(", ")}. Prefer an alternative when it works as well.` : "",
+  ].filter(Boolean).join("\n") || "Nothing stands out.";
+
   const worn = wears.length
     ? wears.map((w) => `- ${w.wornOn}: ${pieces(w.itemIds)}`).join("\n") +
       "\n(Logging is optional, so this list is incomplete.)"
@@ -121,6 +131,9 @@ Date: ${now.toISOString().slice(0, 10)} (${now.toLocaleDateString("en", { weekda
 ${pool.length ? pool.map(compactItemLine).join("\n") : "EMPTY: the user has not added any available items yet. Tell them to add clothes first."}
 
 Summary: ${wardrobeSummary(items)}
+
+# Wardrobe usage (computed from suggestions and wears)
+${usage}
 
 # Recently worn (loose rule: avoid items worn in the last 3 days unless asked or nothing else works)
 ${worn}

@@ -42,6 +42,7 @@ The agent picks **one color method + one silhouette method** per outfit, and giv
 
 | Method | What it is | When to use | Example |
 |---|---|---|---|
+| **All neutrals** | Only neutrals, no accent | Calm, easy, the backbone of a neutral wardrobe; needs texture or light/dark contrast | Grey knit, white tee, black trousers |
 | **Tonal** | Shades of one hue, light to dark | Easy, refined, elongating | Cream knit, camel trousers, brown boots |
 | **Monochrome** | One color head to toe, almost the same shade | Bold but simple; needs texture to avoid looking flat | All-black: matte knit, black denim, leather boots |
 | **Analogous** | Neighboring hues on the color wheel (e.g. blue + teal + green) | Cohesive, calm; good for work | Navy shirt, teal overshirt, olive trousers |
@@ -59,6 +60,7 @@ The agent picks **one color method + one silhouette method** per outfit, and giv
 
 | Method | What it is | Notes |
 |---|---|---|
+| **Straight and regular** | Regular-fit top, regular/straight bottom | The everyday default. Clean but can go flat: add one detail (tuck, layer, texture) |
 | **Loose top + slim bottom** | Oversized/relaxed top, slim or straight trousers | Classic balance |
 | **Fitted top + wide bottom** | Slim knit/tee, wide or relaxed trousers | Tuck the top to show the break |
 | **Relaxed all over** | Loose top + loose bottom | Risky: needs structure somewhere (a cropped/short top, a defined waist, structured shoes, or a strong outer layer) |

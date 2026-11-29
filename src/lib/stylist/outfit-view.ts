@@ -12,6 +12,8 @@ export type OutfitView = {
   workaround: string | null;
   stretch: boolean;
   replaces: string | null;
+  /** Reference id when a saved inspo shaped this outfit. */
+  inspired_by: string | null;
   feedback: OutfitFeedback | null;
   items: { id: string; name: string; category: string; image: string }[];
 };
@@ -21,12 +23,13 @@ export function toOutfitView(outfit: SuggestedOutfit, byId: Map<string, Item>): 
   return {
     outfit_id: outfit.id,
     title: outfit.title,
-    method: outfit.method,
+    method: { color: outfit.method.color, silhouette: outfit.method.silhouette },
     reasoning: outfit.reasoning,
     missing: outfit.missing,
     workaround: outfit.workaround,
     stretch: outfit.stretch,
     replaces: outfit.replaces,
+    inspired_by: outfit.method.inspiredBy ?? null,
     feedback: outfit.feedback,
     items: outfit.itemIds.flatMap((id) => {
       const item = byId.get(id);

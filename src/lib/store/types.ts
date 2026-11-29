@@ -44,7 +44,11 @@ export type Reference = {
   embedding: number[] | null;
 };
 
-export type OutfitMethod = { color: string; silhouette: string };
+/**
+ * How the outfit was built. inspiredBy = the saved reference that shaped it, if any
+ * (kept in the same jsonb column, so no migration; lets us measure how inspo-driven suggestions are).
+ */
+export type OutfitMethod = { color: string; silhouette: string; inspiredBy?: string | null };
 
 /** Rating UI (docs/agent-design.md, section 7). Chips are structured so code can count them. */
 export const RATINGS = ["good", "bad", "nuance"] as const;

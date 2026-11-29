@@ -25,9 +25,9 @@ test("combines filters and similarity (hybrid)", () => {
   assert.deepEqual(results.map((r) => r.id), ["summer"]);
 });
 
-test("caps the limit at 15 and at least 1", () => {
+test("caps the limit at 5 and at least 1", () => {
   const many = Array.from({ length: 30 }, () => reference());
-  assert.equal(searchReferences(many, { limit: 100 }).results.length, 15);
+  assert.equal(searchReferences(many, { limit: 100 }).results.length, 5);
   assert.equal(searchReferences(many, { limit: 0 }).results.length, 1);
 });
 
@@ -42,4 +42,12 @@ test("finds near-duplicates only above the threshold", () => {
   const notQuite = [Math.cos(0.5), Math.sin(0.5), 0]; // ~0.88 similar to cozy
   assert.ok(Math.cos(0.5) < DUPLICATE_SCORE);
   assert.equal(findDuplicate([cozy], notQuite), null);
+});
+
+test("defaults to 3 results, without piece lists, with usage guidance", () => {
+  const many = Array.from({ length: 10 }, () => reference());
+  const out = searchReferences(many, {});
+  assert.equal(out.results.length, 3);
+  assert.equal("key_pieces" in out.results[0], false);
+  assert.match(out.how_to_use!, /Ideas, not templates/);
 });

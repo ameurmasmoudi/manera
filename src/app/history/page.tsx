@@ -51,9 +51,18 @@ async function History() {
   }
   const unrated = shown.filter((o) => !o.feedback).length;
 
+  // Two health numbers for the stylist: how inspo-driven it is, and how much of the wardrobe it uses.
+  const last = shown.slice(0, 30);
+  const fromInspo = last.filter((o) => o.method.inspiredBy).length;
+  const used = new Set(last.flatMap((o) => o.itemIds).filter((id) => byId.get(id)?.tags.category !== "shoes"));
+  const wearable = items.filter((i) => i.status !== "retired" && i.tags.category !== "shoes").length;
+
   return (
     <div className="flex flex-col gap-10">
-      {unrated > 0 && <p className="text-sm text-muted">{unrated} not rated yet.</p>}
+      <p className="text-sm text-muted">
+        Last {last.length}: {fromInspo} from your inspo · {used.size} of {wearable} pieces used (shoes not counted)
+        {unrated > 0 && ` · ${unrated} not rated yet`}.
+      </p>
       {[...days].map(([day, list]) => (
         <section key={day} className="flex flex-col gap-4">
           <h2 className="label">{dayLabel(list[0].createdAt)}</h2>

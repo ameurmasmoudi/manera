@@ -24,9 +24,10 @@ export function tally(values: string[], top = 6): string {
   return [...counts].sort((a, b) => b[1] - a[1]).slice(0, top).map(([v, n]) => `${v} ×${n}`).join(", ");
 }
 
-const SILHOUETTES = ["loose top + slim bottom", "fitted top + wide bottom", "relaxed all over", "long layer over column"];
+const SILHOUETTES = ["loose top + slim bottom", "fitted top + wide bottom", "relaxed all over", "long layer over column", "straight and regular"];
 function silhouetteKind(method: string): string {
   const m = method.toLowerCase();
+  if (m.includes("straight") || m.includes("regular") || m.includes("clean")) return SILHOUETTES[4];
   if (m.includes("long") || m.includes("column")) return SILHOUETTES[3];
   if (m.includes("relaxed")) return SILHOUETTES[2];
   if (m.includes("fitted") || m.includes("wide")) return SILHOUETTES[1];

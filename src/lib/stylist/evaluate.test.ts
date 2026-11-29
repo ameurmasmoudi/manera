@@ -110,3 +110,30 @@ test("shoes never produce more than a note", () => {
   assert.ok(e.issues.filter((i) => i.check === "shoes").every((i) => i.severity === "note"));
   assert.match(messages(evaluateOutfit(base({ itemIds: ["cream", "camel"] })), "shoes"), /No shoes picked/);
 });
+
+test("a piece suggested again and again is flagged when alternatives exist", () => {
+  const recent = [1, 2, 3].map(() => outfit({ itemIds: ["cream", "jeans"] }));
+  const e = evaluateOutfit(base({ itemIds: ["grey", "jeans"], colorMethod: "neutral + accent", outfits: recent }));
+  assert.match(messages(e, "repeat"), /blue jeans|denim blue jeans/);
+  assert.match(messages(e, "repeat"), /3\+ of the last 10/);
+});
+
+test("an all-neutral outfit is a valid method, and mismatches name what the outfit really is", () => {
+  const ok = evaluateOutfit(base({ itemIds: ["grey", "wide"], colorMethod: "all neutrals", silhouetteMethod: "fitted top + wide bottom" }));
+  assert.equal(messages(ok, "color"), "");
+  const wrong = evaluateOutfit(base({ itemIds: ["grey", "wide"], colorMethod: "neutral + accent", silhouetteMethod: "relaxed all over" }));
+  assert.match(messages(wrong, "color"), /no accent color\. It reads as all neutrals: relabel/);
+  assert.match(messages(wrong, "silhouette"), /It reads as fitted top \+ wide bottom: relabel/);
+  const comp = evaluateOutfit(base({ itemIds: ["teal", "camel"], colorMethod: "tonal" }));
+  assert.match(messages(comp, "color"), /It reads as /);
+});
+
+test("regular top + regular bottom is a named silhouette", () => {
+  assert.equal(messages(evaluateOutfit(base({ itemIds: ["grey", "jeans"], colorMethod: "neutral + accent", silhouetteMethod: "straight and regular" })), "silhouette"), "");
+  assert.match(messages(evaluateOutfit(base({ itemIds: ["grey", "jeans"], silhouetteMethod: "relaxed all over" })), "silhouette"), /It reads as straight and regular/);
+});
+
+test("the evaluation reports what the outfit really is", () => {
+  const e = evaluateOutfit(base({ itemIds: ["grey", "wide"], colorMethod: "complementary", silhouetteMethod: "loose top + slim bottom" }));
+  assert.deepEqual(e.detected, { color: "all neutrals", silhouette: "fitted top + wide bottom" });
+});

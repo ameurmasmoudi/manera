@@ -553,3 +553,19 @@ What got built, and the decisions made along the way. How to run it is in the RE
 **Tested for real (one Gemini call, synthetic ratings, cleaned up after):** gemini-3.8-flash was overloaded (503, then timeouts), so the run used gemini-3.5-flash-lite: 1.9 s. The test caught two issues, both fixed: a rolled-back edit was still passed as "the user's words" (now: latest edit *or* restore), and the AI wrote "style tags" in the profile (now forbidden: talk about clothes, not the app). Also added: a 45 s limit on the update, and clear messages for Gemini 503/timeouts (unwrapping the SDK's RetryError).
 
 **Not done yet:** learning hard rules with permission ("Never suggest it again?" after repeated rejections), the "My rules" page.
+
+## Wardrobe first, inspo second (2026-11-29)
+
+**Problem:** the agent searched inspo on every request, first, and got full reference outfits back. That pushes it to rebuild someone else's outfit from the user's clothes instead of making the best of the wardrobe.
+
+**Changes**
+1. **Prompt order:** PLAN → BUILD from the wardrobe → INSPO (vague/open requests or when the user mentions it: one idea for one option; skipped for specific requests) → VERIFY → PRESENT. Rule: never build an outfit to copy a reference; at most one inspo-shaped option per request.
+2. **Taste profile carries the inspo:** step 8 already summarizes saved references, so routine requests don't need raw references.
+3. **Ideas, not templates:** `search_references` returns 3 results by default (max 5), without the piece list, plus a `how_to_use` note in the tool output ("take one idea, don't recreate the outfit").
+4. **Whole wardrobe (`src/lib/stylist/usage.ts`):** rarely used items (not worn in 30+ days, not in the last 20 suggestions, max 5) get a *small edge* only: "if one fits as well as the alternatives, pick it; never force one in". Not wearing something can mean it's less loved, but the user added it to wear it. Overused main pieces (3+ of the last 10 suggestions, with 2+ real alternatives) are flagged in the context and by `evaluate_outfit`.
+5. **Measured:** `propose_outfit` takes `inspired_by` (reference id, stored in the `method` jsonb, no migration). Cards show "From your inspo". `/history` shows "Last 30: N from your inspo · M of K pieces used".
+
+**Found while testing (real runs, gemini-3.5-flash-lite, 12-item test wardrobe + 3 references, cleaned up after)**
+- Before: "office tomorrow" → no inspo, but 7 steps, mostly re-checking *labels*. After the "only if vague" wording, "surprise me" didn't use inspo either (too far the other way).
+- Fixes: inspo is expected for vague requests; new methods **all neutrals** (color) and **straight and regular** (silhouette), because a neutral wardrobe with regular fits had no honest label; every mismatch says what the outfit really reads as ("It reads as all neutrals: relabel it"); `propose_outfit` swaps in the detected label if the agent didn't, so the card's method is always true.
+- After: "office tomorrow" → 4-5 steps, no inspo, both outfits from the wardrobe. "Surprise me" → one inspo search, one option inspired (labeled), the other from the wardrobe.
