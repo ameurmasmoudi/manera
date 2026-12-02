@@ -10,6 +10,9 @@ flat colours, and character shown through movement rather than drawn detail.
 | [icon/build.py](icon/build.py) | Generates the app-icon proposals: `python3 -I design/icon/build.py` |
 | [icon/icon-sheet.html](icon/icon-sheet.html) | All icon proposals side by side, shown in the iOS squircle and Android circle shapes at 240 down to 24 px |
 | `icon/bouton-*.svg` | Each icon proposal as a 1024 px SVG |
+| `icon/export/` | The chosen icon, **peek**: 1024 px master, Play Store 512 px, and the Android adaptive layers (foreground, background, monochrome) for the Expo app |
+
+The chosen icon is **peek**: bouton rising from the bottom edge, looking up, with a spark. `build.py` also writes the web icons that Next.js serves automatically: `src/app/favicon.ico` (16/32/48 px), `src/app/icon.svg` and `src/app/apple-icon.png` (180 px).
 
 The same drafts are in Superdesign, in the project "Manera Mascot — Bouton".
 

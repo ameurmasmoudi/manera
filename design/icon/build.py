@@ -53,6 +53,11 @@ def svg(bg, inner):
             f'<rect width="1024" height="1024" fill="{bg}"/>{inner}</svg>')
 
 
+# The chosen icon (2026-12-02). Kept separate so the exports below reuse it.
+PEEK = (head(512, 800, 4.3, eyes="open", look=(0, -7),
+             tail="M18 6 C40 6 56 -10 62 -32 C68 -56 60 -76 70 -90")
+        + spark(770, 300, 52))
+
 ICONS = [
     {
         "id": "classic",
@@ -65,9 +70,7 @@ ICONS = [
         "id": "peek",
         "name": "peek",
         "note": "bouton rises from the bottom edge, eyes looking up at you. The most character.",
-        "svg": svg(DEEP, head(512, 800, 4.3, eyes="open", look=(0, -7),
-                              tail="M18 6 C40 6 56 -10 62 -32 C68 -56 60 -76 70 -90")
-                   + spark(770, 300, 52)),
+        "svg": svg(DEEP, PEEK),
     },
     {
         "id": "tada",
@@ -146,3 +149,60 @@ sheet = f'''<!DOCTYPE html>
 '''
 (OUT / "icon-sheet.html").write_text(sheet)
 print("wrote", len(ICONS), "icons + icon-sheet.html")
+
+
+# ---------- exports of the chosen icon (peek) ----------
+import subprocess
+
+ROOT = OUT.parent.parent
+APP = ROOT / "src" / "app"
+EXPORT = OUT / "export"
+(EXPORT / "android").mkdir(parents=True, exist_ok=True)
+
+
+def png(svg_text, path, size):
+    """Renders an SVG string to a PNG with ImageMagick (librsvg)."""
+    subprocess.run(["magick", "-background", "none", "-density", "384", "svg:-", "-resize", f"{size}x{size}", str(path)],
+                   input=svg_text.encode(), check=True)
+
+
+def wrap(inner, bg=None, clip_rx=None):
+    clip = (f'<clipPath id="c"><rect width="1024" height="1024" rx="{clip_rx}"/></clipPath>' if clip_rx else "")
+    body = (f'<rect width="1024" height="1024" fill="{bg}"/>' if bg else "") + inner
+    group = f'<g clip-path="url(#c)">{body}</g>' if clip_rx else body
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">{clip}{group}</svg>'
+
+
+square = wrap(PEEK, DEEP)                  # the OS applies its own mask
+rounded = wrap(PEEK, DEEP, clip_rx=224)    # browsers show the file as is
+
+# Web (Next.js file conventions in src/app).
+(APP / "icon.svg").write_text(rounded)
+png(square, APP / "apple-icon.png", 180)   # iOS wants a full square, no transparency
+for size in (16, 32, 48):
+    png(rounded, EXPORT / f"favicon-{size}.png", size)
+subprocess.run(["magick", *[str(EXPORT / f"favicon-{n}.png") for n in (16, 32, 48)], str(APP / "favicon.ico")], check=True)
+for size in (16, 32, 48):
+    (EXPORT / f"favicon-{size}.png").unlink()
+
+# Store / general.
+png(square, EXPORT / "icon-1024.png", 1024)
+png(square, EXPORT / "android" / "play-store-512.png", 512)
+
+# Android adaptive icon (for the Expo app): 108dp canvas, only the middle 72dp (2/3) is
+# ever visible, so the composition is scaled to 2/3 around the center.
+adaptive = f'<g transform="translate(512 512) scale(0.6667) translate(-512 -512)">{PEEK}</g>'
+png(wrap(adaptive), EXPORT / "android" / "adaptive-foreground.png", 1024)
+png(wrap("", DEEP), EXPORT / "android" / "adaptive-background.png", 1024)
+
+# Android 13+ themed icon: one flat colour, the OS tints it. Head as a solid shape with eyes cut out.
+mono = f"""<defs><mask id="m"><rect width="1024" height="1024" fill="#fff"/>
+  <g transform="translate(512 800) scale(4.3) translate(0 -7)"><circle cx="-26" cy="-22" r="15"/><circle cx="26" cy="-22" r="15"/></g>
+  <g transform="translate(512 800) scale(4.3)"><path d="M-18 6 Q0 18 18 6" fill="none" stroke="#000" stroke-width="10" stroke-linecap="round"/></g>
+</mask></defs>
+<g mask="url(#m)"><circle cx="512" cy="800" r="430" fill="#fff"/></g>
+<g transform="translate(512 800) scale(4.3)"><path d="M18 6 C40 6 56 -10 62 -32 C68 -56 60 -76 70 -90" fill="none" stroke="#fff" stroke-width="10" stroke-linecap="round"/></g>
+{spark(770, 300, 52, "#fff")}"""
+png(wrap(f'<g transform="translate(512 512) scale(0.6667) translate(-512 -512)">{mono}</g>'),
+    EXPORT / "android" / "adaptive-monochrome.png", 1024)
+print("exported peek to src/app and", EXPORT)
