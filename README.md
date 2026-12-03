@@ -90,7 +90,8 @@ src/lib/
     outfit-view.ts      outfit + items → what a card shows
     validate.ts         hard checks on every outfit (ids exist, available, one bottom...)
     agent.ts            ToolLoopAgent: the same loop as bare-loop, plus streaming
-src/app/api/            route handlers (items, references, images, profile, stylist...)
+src/app/api/            route handlers (items, references, images, profile, history, stylist...)
+src/proxy.ts            the API-key lock on Vercel
 ```
 
 ## Models
@@ -119,6 +120,11 @@ For risky schema changes, try them on a branch first: `neon checkout dev-<name> 
 ### Deploying to Vercel
 
 Add the Neon variables from `.env.local` (`DATABASE_URL`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`,
-`AWS_ENDPOINT_URL_S3`, `AWS_REGION`) and `GOOGLE_GENERATIVE_AI_API_KEY` to the Vercel project's environment variables.
+`AWS_ENDPOINT_URL_S3`, `AWS_REGION`), `GOOGLE_GENERATIVE_AI_API_KEY` and `MANERA_API_KEY` to the Vercel project's environment variables.
 
-Not deployed yet. Before deploying: the app has no login, so the backend needs the API-key lock planned for the Android app, and functions should run in Frankfurt (`fra1`, next to Neon). See `docs/hosting-plan.md`, "Status 2026-11-29".
+**The lock** (`src/proxy.ts`): on Vercel only `/api/*` is served, and only with the header `x-api-key: <MANERA_API_KEY>`
+(the Android app sends it). Web pages answer 404 there and stay usable locally with `npm run dev` until the app replaces them.
+Without `MANERA_API_KEY` set, a deployment serves nothing (503). Locally nothing is locked.
+Generate a key with `openssl rand -base64 32`; if it leaks, change it on Vercel and rebuild the app.
+
+Not deployed yet. Functions should run in Frankfurt (`fra1`, next to Neon). See `docs/hosting-plan.md`, "Status 2026-11-29".

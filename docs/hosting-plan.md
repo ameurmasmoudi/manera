@@ -136,20 +136,20 @@ The user will use Manera on an Android phone, as a **native app** (React Native 
 - **Lock:** an API key built into the app, checked by the backend on every request, stored as a Vercel environment variable (change it there and rebuild the app if it leaks). Valid because only the user installs the app; it would not be enough for a store app.
 - **Accepted costs:**
   - The whole UI is rebuilt for the phone (8 screens); the backend stays.
-  - Background removal moves from the browser library to Android's on-device ML Kit subject segmentation, which needs a custom app build, not Expo Go.
+  - Background removal keeps the current model, **RMBG-1.4** (the same one the web app runs with `onnxruntime-web`), run on the phone with `onnxruntime-react-native`. That needs a custom app build, not Expo Go, and adds the model (about 40 MB) to the app. ML Kit subject segmentation was considered and dropped (2026-12-03) so cut-outs look the same as on the web.
 - **What carries over:** all the API routes (items, tagging, references, outfits, wears, profile, taste, stylist). The chat uses the AI SDK's `useChat`, which has an official Expo guide. Expo's image component can send the key with image requests.
 
-### Next steps (not started)
+### Next steps
 1. **Backend first** (small, useful whichever way the app goes):
-   - the API-key check on all `/api/*` routes;
-   - a History endpoint, since the history page and its stats read the database directly today;
-   - lock or remove the web pages so the Vercel address doesn't expose the data.
+   - ✅ the API-key check on all `/api/*` routes (`src/proxy.ts`, header `x-api-key`, env `MANERA_API_KEY`, 2026-12-03);
+   - ✅ a History endpoint, `GET /api/history` (shared with the web page through `src/lib/history.ts`);
+   - ✅ web pages: on Vercel they answer 404; they keep working on the laptop (`npm run dev`) and are **removed only once the mobile app is finished** (decided 2026-12-03).
 2. **Deploy to Vercel:**
    - push the commits (7 are on `main`, not on GitHub yet);
    - create the project from the GitHub repo;
-   - set the environment variables yourself (Neon, Gemini key, `GEMINI_MODEL=gemini-3.5-flash-lite` while 3.8 Flash is overloaded, the app key);
+   - set the environment variables yourself (Neon, Gemini key, `GEMINI_MODEL=gemini-3.5-flash-lite` while 3.8 Flash is overloaded, `MANERA_API_KEY`);
    - run functions in **Frankfurt** (`fra1`), next to the Neon database in eu-central-1.
-3. **The Expo app:** plan it screen by screen before building.
+3. **The Expo app:** lives in a `mobile/` folder in this repo (decided 2026-12-03), built screen by screen.
 4. **Still open from earlier:**
    - test with the real wardrobe;
    - run the 4 new eval cases (named-in-laundry, named-off-season, nickname, ambiguous-piece) after the quota resets.

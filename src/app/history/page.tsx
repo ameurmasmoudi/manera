@@ -1,8 +1,7 @@
 import { Suspense } from "react";
 import Link from "next/link";
 import { connection } from "next/server";
-import { getStore } from "@/lib/store";
-import { toOutfitView } from "@/lib/stylist/outfit-view";
+import { getHistory } from "@/lib/history";
 import { OutfitCard } from "@/components/outfit-card";
 import { Bouton } from "@/components/bouton";
 
@@ -25,13 +24,8 @@ const dayLabel = (iso: string) =>
 
 async function History() {
   await connection();
-  const store = getStore();
-  const [outfits, items, wears] = await Promise.all([store.listOutfits(40), store.listItems(), store.listWears(200)]);
-
-  // Edited outfits only show their latest version.
-  const replaced = new Set(outfits.map((o) => o.replaces).filter(Boolean));
-  const shown = outfits.filter((o) => !replaced.has(o.id));
-  if (shown.length === 0) {
+  const { days, stats } = await getHistory();
+  if (days.length === 0) {
     return (
       <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line p-8 text-center">
         <Bouton size={190} className="-my-6" />
@@ -42,34 +36,17 @@ async function History() {
     );
   }
 
-  const byId = new Map(items.map((i) => [i.id, i]));
-  const wornOn = new Map<string, string[]>();
-  for (const w of wears) if (w.outfitId) wornOn.set(w.outfitId, [...(wornOn.get(w.outfitId) ?? []), w.wornOn]);
-
-  const days = new Map<string, typeof shown>();
-  for (const o of shown) {
-    const day = o.createdAt.slice(0, 10);
-    days.set(day, [...(days.get(day) ?? []), o]);
-  }
-  const unrated = shown.filter((o) => !o.feedback).length;
-
-  // Two health numbers for the stylist: how inspo-driven it is, and how much of the wardrobe it uses.
-  const last = shown.slice(0, 30);
-  const fromInspo = last.filter((o) => o.method.inspiredBy).length;
-  const used = new Set(last.flatMap((o) => o.itemIds).filter((id) => byId.get(id)?.tags.category !== "shoes"));
-  const wearable = items.filter((i) => i.status !== "retired" && i.tags.category !== "shoes").length;
-
   return (
     <div className="flex flex-col gap-10">
       <p className="text-sm text-muted">
-        Last {last.length}: {fromInspo} from your inspo · {used.size} of {wearable} pieces used (shoes not counted)
-        {unrated > 0 && ` · ${unrated} not rated yet`}.
+        Last {stats.last}: {stats.fromInspo} from your inspo · {stats.used} of {stats.wearable} pieces used (shoes not counted)
+        {stats.unrated > 0 && ` · ${stats.unrated} not rated yet`}.
       </p>
-      {[...days].map(([day, list]) => (
+      {days.map(({ day, outfits }) => (
         <section key={day} className="flex flex-col gap-4">
-          <h2 className="label">{dayLabel(list[0].createdAt)}</h2>
-          {list.map((o) => (
-            <OutfitCard key={o.id} outfit={toOutfitView(o, byId)} wornOn={wornOn.get(o.id)} />
+          <h2 className="label">{dayLabel(outfits[0].created_at)}</h2>
+          {outfits.map((o) => (
+            <OutfitCard key={o.outfit_id} outfit={o} wornOn={o.worn_on} />
           ))}
         </section>
       ))}
