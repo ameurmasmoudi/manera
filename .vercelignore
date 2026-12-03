@@ -1,0 +1,2 @@
+# The Expo app (mobile/) is its own package: Vercel only builds the Next.js backend.
+mobile/
