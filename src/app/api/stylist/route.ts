@@ -16,11 +16,11 @@ export async function POST(request: Request) {
     // Code builds the context fresh on every request: wardrobe pool, weather, profile, recent outfits.
     // Reactions the agent saved with record_feedback count as signals too.
     after(maybeUpdateTaste);
-    const { text, weather, today } = await buildStylistContext();
+    const { text, weather, coldOffset, today } = await buildStylistContext();
     return createAgentUIStreamResponse({
       agent: stylistAgent,
       uiMessages: messages,
-      options: { context: text, checks: { weather, today } },
+      options: { context: text, checks: { weather, coldOffset, today } },
     });
   } catch (error) {
     return errorResponse(error, "The stylist failed to start.");

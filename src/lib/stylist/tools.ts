@@ -18,6 +18,8 @@ export const checksContextSchema = z.object({
   weather: z.object({
     summary: z.string(), nowC: z.number(), minC: z.number(), maxC: z.number(), rainChance: z.number(),
   }).nullable(),
+  /** Profile.coldOffset: how the user feels the cold. */
+  coldOffset: z.number().default(0),
   today: z.string(),
 });
 
@@ -39,6 +41,7 @@ async function runChecks(
       ? { min: input.formality_min ?? 1, max: input.formality_max ?? 5 }
       : undefined,
     weather: context.weather,
+    coldOffset: context.coldOffset,
     wears,
     outfits,
     today: context.today,

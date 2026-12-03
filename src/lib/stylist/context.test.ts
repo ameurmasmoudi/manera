@@ -106,3 +106,12 @@ test("the context shows wardrobe usage hints as a small edge", () => {
   assert.match(text, /Rarely used lately: forgotten \(white linen shirt\)\. Small edge only/);
   assert.match(text, /Never force one in/);
 });
+
+test("the pool adds what the weather feels like to the calendar season", () => {
+  const winterCoat = item({ id: "coat", tags: { seasons: ["winter"] } });
+  const lightJacket = item({ id: "light", tags: { seasons: ["spring", "fall"] } });
+  const fillers = Array.from({ length: 12 }, (_, n) => item({ id: `w${n}`, tags: { seasons: ["winter"] } }));
+  const ids = (alsoSeasons: ("spring" | "fall")[]) => wardrobePool([winterCoat, lightJacket, ...fillers], "winter", alsoSeasons).map((i) => i.id);
+  assert.ok(!ids([]).includes("light"));
+  assert.ok(ids(["spring", "fall"]).includes("light") && ids(["spring", "fall"]).includes("coat"));
+});

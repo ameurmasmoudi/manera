@@ -107,7 +107,7 @@ export function baseWorld(today: string): World {
     mood: "Knits and wide trousers lately.",
     avoid: "Loud colors and busy patterns; sporty pieces outside the gym.",
   }];
-  const profile: Profile = { styleLine: "clean and relaxed, mostly neutrals", bodyNotes: "", location: null };
+  const profile: Profile = { styleLine: "clean and relaxed, mostly neutrals", bodyNotes: "", location: null, coldOffset: 0 };
   return { items, references, outfits, wears, taste, profile };
 }
 

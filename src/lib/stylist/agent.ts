@@ -26,7 +26,7 @@ export const stylistAgent = new ToolLoopAgent({
   tools: stylistTools,
   stopWhen: isStepCount(MAX_STEPS),
   // Placeholder required by the types: every call replaces it in prepareCall with today's real data.
-  toolsContext: { evaluate_outfit: { weather: null, today: "" }, propose_outfit: { weather: null, today: "" } },
+  toolsContext: { evaluate_outfit: { weather: null, coldOffset: 0, today: "" }, propose_outfit: { weather: null, coldOffset: 0, today: "" } },
   callOptionsSchema: z.object({ context: z.string(), checks: checksContextSchema }),
   prepareCall: ({ options, ...settings }) => ({
     ...settings,

@@ -77,10 +77,42 @@ test("weather: too light in the cold, no coat, rain; shoes only get notes", () =
   const cold = { summary: "rain", nowC: 4, minC: 2, maxC: 7, rainChance: 80 };
   const e = evaluateOutfit(base({ itemIds: ["cream", "camel", "boots"], weather: cold }));
   const text = messages(e, "weather");
-  assert.match(text, /warn: Too light for ~4°C/);
-  assert.match(text, /warn: No outerwear/);
+  assert.match(text, /fix: Too light for ~4°C/);
+  assert.match(text, /fix: No outerwear at ~4°C\. Add one: .*charcoal coat/);
   assert.match(text, /note: brown boots won't love the rain/);
   assert.equal(evaluateOutfit(base({ itemIds: ["cream", "coat", "camel", "boots"], weather: { ...cold, rainChance: 0, summary: "clear" } })).issues.filter((i) => i.check === "weather").length, 0);
+});
+
+test("weather: way too warm or too cold is a hard error, and the cold setting shifts it", () => {
+  // Tunis on the day this was reported: 11°C now, 10 to 17°C. The user runs a bit warm (+3).
+  const mild = { summary: "partly cloudy", nowC: 11, minC: 10, maxC: 17, rainChance: 5 };
+  const lined = item({ id: "lined", tags: { category: "outerwear", subcategory: "bomber", colors: color("black", "#191919"), formality: 2, warmth: 3 } });
+  const padded = item({ id: "padded", tags: { category: "outerwear", subcategory: "bomber", colors: color("black", "#111111"), formality: 2, warmth: 5 } });
+  const hoodie = item({ id: "hoodie", tags: { subcategory: "hoodie", colors: color("charcoal", "#333333"), formality: 1, warmth: 4 } });
+  const tee = item({ id: "tee", tags: { subcategory: "tee", colors: color("grey", "#8a8a8a"), formality: 2, warmth: 1 } });
+  const items = [...wardrobe.filter((i) => i.tags.category !== "outerwear"), lined, padded, hoodie, tee];
+  const check = (itemIds: string[], coldOffset = 3) =>
+    messages(evaluateOutfit(base({ items, itemIds, weather: mild, coldOffset })), "weather");
+
+  // The two options the user got: both are now rejected.
+  assert.match(check(["hoodie", "padded", "jeans", "sneakers"]), /fix: Too warm for ~14°C for them/);
+  assert.match(check(["cream", "jeans", "sneakers"]), /fix: No outerwear at ~11°C for them\. Add one: black bomber works today/);
+  // What fits: the lined bomber over a tee or a knit.
+  assert.equal(check(["tee", "lined", "jeans", "sneakers"]), "");
+  assert.equal(check(["cream", "lined", "jeans", "sneakers"]), "");
+  // Like most people, the padded bomber is fine at 11°C.
+  assert.equal(check(["tee", "padded", "jeans", "sneakers"], 0), "");
+  // No suitable jacket in the wardrobe: only a warning, the stylist says what's missing.
+  const noJacket = messages(evaluateOutfit(base({ items: items.filter((i) => i.id !== "lined"), itemIds: ["cream", "jeans", "sneakers"], weather: mild, coldOffset: 3 })), "weather");
+  assert.match(noJacket, /warn: No outerwear.*put it in "missing"/);
+});
+
+test("weather: gets cold easily brings the jacket in sooner", () => {
+  const fresh = { summary: "clear", nowC: 14, minC: 12, maxC: 18, rainChance: 0 };
+  const onFresh = (coldOffset: number) =>
+    messages(evaluateOutfit(base({ itemIds: ["cream", "jeans", "sneakers"], weather: fresh, coldOffset })), "weather");
+  assert.doesNotMatch(onFresh(0), /No outerwear/);
+  assert.match(onFresh(-3), /No outerwear at ~11°C for them/);
 });
 
 test("repeats: exact outfit worn within 3 days must change, single pieces only warn", () => {

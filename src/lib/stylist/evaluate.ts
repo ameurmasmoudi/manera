@@ -40,6 +40,8 @@ export type EvaluateInput = {
   /** Target formality for the occasion, when the agent knows it. */
   formality?: { min: number; max: number };
   weather: Weather | null;
+  /** Profile.coldOffset: how the user feels the cold, in °C added to the forecast. */
+  coldOffset?: number;
   wears: Wear[];
   /** Past suggestions, newest first. */
   outfits: SuggestedOutfit[];
@@ -78,7 +80,7 @@ export function evaluateOutfit(input: EvaluateInput): Evaluation {
   run("pattern", checkPattern(outfit));
   run("texture", checkTexture(outfit, input.colorMethod));
   run("silhouette", checkSilhouette(outfit, input.silhouetteMethod));
-  if (input.weather) run("weather", checkWeather(outfit, input.weather));
+  if (input.weather) run("weather", checkWeather(outfit, input.weather, input.coldOffset ?? 0, input.items));
   run("repeat", checkRepeat(outfit, input));
   run("shoes", checkShoes(outfit, input.formality));
 
@@ -334,6 +336,9 @@ export function checkSilhouette(outfit: Item[], method: string): Found {
 
 // ---------- weather ----------
 
+/** Below this (°C, as it feels), an outfit needs an outer layer. Was 10: at 10-12°C people still want one. */
+export const JACKET_BELOW_C = 13;
+
 /** Warmth an outfit needs at a temperature, on the same 1-5 scale as item tags. */
 export function warmthNeeded(tempC: number): number {
   if (tempC >= 24) return 1;
@@ -343,20 +348,40 @@ export function warmthNeeded(tempC: number): number {
   return 5;
 }
 
-export function checkWeather(outfit: Item[], w: Weather): Found {
+/**
+ * `coldOffset` is the user's "how I feel the cold" setting (Profile.coldOffset): every threshold below
+ * uses the temperature as it feels to them, e.g. +4 dresses a warm-blooded user for 14°C on a 10°C day.
+ */
+export function checkWeather(outfit: Item[], w: Weather, coldOffset = 0, wardrobe: Item[] = []): Found {
   const found: Found = [];
   const upper = outfit.filter((i) => ["top", "outerwear", "full_body"].includes(i.tags.category));
   // Warmest layer + 1 for layering. Rough, but it catches a tee in 4°C.
   const warmth = Math.min(5, Math.max(0, ...upper.map((i) => i.tags.warmth)) + (upper.length >= 2 ? 1 : 0));
   // Most of the day is spent between "now" and the daily average, not at the 4am minimum.
-  const feels = Math.min(w.nowC, Math.round((w.minC + w.maxC) / 2));
+  const forecast = Math.min(w.nowC, Math.round((w.minC + w.maxC) / 2));
+  const feels = forecast + coldOffset;
+  // Whether a jacket is needed at all: running warm never removes it (no jacket at 10°C was too cold
+  // in practice, Tunis, Dec 2026); getting cold easily brings it in sooner.
+  const jacketFeels = forecast + Math.min(0, coldOffset);
+  const hottest = w.maxC + coldOffset;
+  const forThem = coldOffset ? " for them" : "";
 
-  if (warmth < warmthNeeded(feels) - 1) found.push(warn(`Too light for ~${feels}°C (warmth ${warmth}, needs about ${warmthNeeded(feels)}). Add or swap a layer.`));
-  if (w.maxC >= 22 && warmth > warmthNeeded(w.maxC) + 1) found.push(warn(`Too warm for ${w.maxC}°C (warmth ${warmth}). Drop a layer or go lighter.`));
-  if (feels < 10 && !outfit.some((i) => i.tags.category === "outerwear"))
-    found.push(warn(`No outerwear at ~${feels}°C. Add one, or put it in "missing" with a workaround.`));
+  // Two levels off is not a style choice, it's the wrong outfit for the day: hard errors.
+  // (A user test got "warmest hoodie + padded bomber" and "hoodie, no jacket" as the two options.)
+  const needed = warmthNeeded(feels);
+  if (warmth < needed - 1) found.push(fix(`Too light for ~${feels}°C${forThem} (warmth ${warmth}, needs about ${needed}). Add or swap a layer.`));
+  if (warmth > needed + 1) found.push(fix(`Too warm for ~${feels}°C${forThem} (warmth ${warmth}, needs about ${needed}). Use a lighter layer or drop one.`));
+  else if (hottest >= 22 && warmth > warmthNeeded(hottest) + 1) found.push(warn(`Too warm for ${hottest}°C${forThem} in the afternoon (warmth ${warmth}). Drop a layer or go lighter.`));
+  if (jacketFeels < JACKET_BELOW_C && !outfit.some((i) => i.tags.category === "outerwear")) {
+    // A hard error only when the wardrobe has a jacket that isn't too warm for the day: then there's no excuse.
+    const usable = wardrobe.filter((i) => i.status === "available" && i.tags.category === "outerwear" && i.tags.warmth <= needed);
+    const message = `No outerwear at ~${jacketFeels}°C${forThem}.`;
+    found.push(usable.length
+      ? fix(`${message} Add one: ${usable.map((i) => itemName(i.tags)).join(", ")} ${usable.length === 1 ? "works" : "work"} today${coldOffset > 0 ? " (a light one is enough, they run warm)" : ""}.`)
+      : warn(`${message} No jacket in the wardrobe suits today: put it in "missing" with a workaround.`));
+  }
   const shorts = outfit.filter((i) => i.tags.category === "bottom" && i.tags.length === "shorts");
-  if (shorts.length && feels < 15) found.push(warn(`Shorts at ~${feels}°C.`));
+  if (shorts.length && feels < 15) found.push(warn(`Shorts at ~${feels}°C${forThem}.`));
 
   const rainy = w.rainChance >= 50 || /rain|drizzle|thunder|snow/.test(w.summary);
   if (rainy) {

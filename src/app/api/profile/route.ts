@@ -8,6 +8,7 @@ const patchSchema = z.object({
     .object({ label: z.string().max(120), lat: z.number().min(-90).max(90), lon: z.number().min(-180).max(180) })
     .nullable()
     .optional(),
+  coldOffset: z.number().int().min(-6).max(8).optional(),
 });
 
 export async function GET() {

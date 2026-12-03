@@ -111,7 +111,7 @@ async function runCase(c: EvalCase, runNo: number): Promise<CaseResult> {
       const ctx = await buildStylistContext(new Date(`${today}T10:00:00Z`), { weather: c.weather });
       const result = await withRetry("agent", () => stylistAgent.generate({
         messages,
-        options: { context: ctx.text, checks: { weather: ctx.weather, today: ctx.today } },
+        options: { context: ctx.text, checks: { weather: ctx.weather, coldOffset: ctx.coldOffset, today: ctx.today } },
       }));
       result.steps.forEach((s, step) => {
         for (const call of s.toolCalls) {

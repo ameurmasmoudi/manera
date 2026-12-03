@@ -3,7 +3,7 @@ import { getStore, type Item, type Profile, type SuggestedOutfit, type TasteVers
 import { compactItemLine, itemName } from "@/lib/items";
 import { chipCounts } from "@/lib/feedback";
 import { overused, rarelyUsed } from "./usage";
-import { seasonFor } from "@/lib/context/season";
+import { seasonFor, weatherSeasons } from "@/lib/context/season";
 import { getWeather, weatherLine, type Weather } from "@/lib/context/weather";
 import type { SEASONS } from "@/lib/tag-schema";
 
@@ -28,6 +28,8 @@ export type StylistContext = {
   text: string;
   /** Structured data the tools need (evaluate_outfit checks the weather; repeats need today's date). */
   weather: Weather | null;
+  /** Profile.coldOffset, for the weather check. */
+  coldOffset: number;
   today: string;
 };
 
@@ -41,9 +43,15 @@ export async function buildStylistContext(now = new Date(), opts: { weather?: We
   const weather = "weather" in opts
     ? opts.weather ?? null
     : profile.location ? await getWeather(profile.location.lat, profile.location.lon) : null;
+  const coldOffset = profile.coldOffset ?? 0;
+  // The same "as it feels to them" range the weather check uses.
+  const feels = weather
+    ? weatherSeasons(Math.min(weather.nowC, Math.round((weather.minC + weather.maxC) / 2)) + coldOffset, weather.maxC + coldOffset)
+    : [];
   return {
-    text: renderContext({ profile, taste, items, outfits, wears, season, weather: weatherLine(weather), now }),
+    text: renderContext({ profile, taste, items, outfits, wears, season, weatherSeasons: feels, weather: weatherLine(weather), now }),
     weather,
+    coldOffset,
     today: now.toISOString().slice(0, 10),
   };
 }
@@ -56,9 +64,11 @@ const NOT_WEARABLE: Record<Exclude<Item["status"], "available">, string> = {
   retired: "retired", // filtered out before use
 };
 
-export function wardrobePool(items: Item[], season: (typeof SEASONS)[number]): Item[] {
+/** `alsoSeasons`: what today's weather feels like (weatherSeasons), on top of the calendar season. */
+export function wardrobePool(items: Item[], season: (typeof SEASONS)[number], alsoSeasons: (typeof SEASONS)[number][] = []): Item[] {
   const available = items.filter((i) => i.status === "available");
-  const inSeason = available.filter((i) => i.tags.seasons.includes(season));
+  const wanted = new Set([season, ...alsoSeasons]);
+  const inSeason = available.filter((i) => i.tags.seasons.some((s) => wanted.has(s)));
   return inSeason.length >= MIN_POOL ? inSeason : available;
 }
 
@@ -86,11 +96,14 @@ export function renderContext(input: {
   outfits: SuggestedOutfit[];
   wears: Wear[];
   season: (typeof SEASONS)[number];
+  /** What today's weather feels like to the user (weatherSeasons), if known. */
+  weatherSeasons?: (typeof SEASONS)[number][];
   weather: string;
   now: Date;
 }): string {
   const { profile, taste, items, outfits, wears, season, weather, now } = input;
-  const pool = wardrobePool(items, season);
+  const feelsLike = input.weatherSeasons ?? [];
+  const pool = wardrobePool(items, season, feelsLike);
   const names = new Map(items.map((i) => [i.id, itemName(i.tags)]));
   const pieces = (ids: string[]) => ids.map((id) => names.get(id) ?? "deleted item").join(", ");
 
@@ -136,6 +149,7 @@ export function renderContext(input: {
   return `# About the user
 Style in their words: ${profile.styleLine || "not written yet (infer from the wardrobe)"}
 Body and fit notes: ${profile.bodyNotes || "none given"}
+${coldLine(profile.coldOffset ?? 0)}
 ${taste
   ? `Taste profile (learned from their ratings, wears and inspo, plus their own edits):
 - Core: ${taste.core}
@@ -144,7 +158,7 @@ ${taste
   : "Taste profile: not built yet (it grows from ratings). Go by the style line and the wardrobe."}
 
 # Today
-Date: ${now.toISOString().slice(0, 10)} (${now.toLocaleDateString("en", { weekday: "long", timeZone: "UTC" })}) · Season: ${season} · Weather: ${weather}
+Date: ${now.toISOString().slice(0, 10)} (${now.toLocaleDateString("en", { weekday: "long", timeZone: "UTC" })}) · Season: ${season}${feelsLike.length && !(feelsLike.length === 1 && feelsLike[0] === season) ? ` (the weather feels like ${feelsLike.join("/")} to them)` : ""} · Weather: ${weather}
 
 # Wardrobe (available items for this season, one per line: id | type | colors | fit | formality, warmth | pattern, material, texture | description)
 ${pool.length ? pool.map(compactItemLine).join("\n") : "EMPTY: the user has not added any available items yet. Tell them to add clothes first."}
@@ -165,4 +179,11 @@ ${feedback}
 
 # Recent suggestions, newest first (avoid repeating these combinations; for follow-up edits, replaces = the outfit_id here)
 ${recent}`;
+}
+
+/** How the user feels the cold, in words the stylist acts on. The weather check applies the same numbers. */
+export function coldLine(offset: number): string {
+  if (offset === 0) return "Feels the cold: like most people.";
+  if (offset < 0) return `Feels the cold: gets cold easily. Dress them as if it were ${-offset}°C colder than the forecast: warmer layers sooner.`;
+  return `Feels the cold: runs warm. Dress them as if it were ${offset}°C warmer than the forecast: lighter layers sooner (an overshirt or light jacket instead of a heavy one). Below about 13°C (real forecast) they still wear an outer layer, just a light one; running warm never means no layer at all.`;
 }

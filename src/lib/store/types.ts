@@ -104,9 +104,22 @@ export type Profile = {
   bodyNotes: string;
   /** Used for weather and hemisphere-aware seasons. Optional. */
   location: { label: string; lat: number; lon: number } | null;
+  /**
+   * How the user feels the cold, in °C added to the forecast before dressing them:
+   * +4 = runs warm (10°C feels like 14°C to them), -3 = gets cold easily. 0 = like most people.
+   */
+  coldOffset: number;
 };
 
-export const EMPTY_PROFILE: Profile = { styleLine: "", bodyNotes: "", location: null };
+export const EMPTY_PROFILE: Profile = { styleLine: "", bodyNotes: "", location: null, coldOffset: 0 };
+
+/** The choices on the profile page, from chilly to warm-blooded. */
+export const COLD_OFFSETS = [
+  { value: -3, label: "I get cold easily" },
+  { value: 0, label: "Normal" },
+  { value: 3, label: "I run a bit warm" },
+  { value: 6, label: "I run warm" },
+] as const;
 
 /**
  * Taste profile (build step 8): written by the AI from ratings, wears and inspo; editable by the user.

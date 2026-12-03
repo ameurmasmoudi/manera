@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { MapPin, X } from "@phosphor-icons/react";
-import type { Profile } from "@/lib/store/types";
+import { COLD_OFFSETS, type Profile } from "@/lib/store/types";
 
 type Place = { label: string; lat: number; lon: number };
 
@@ -10,6 +10,7 @@ export function ProfileForm({ initial }: { initial: Profile }) {
   const [styleLine, setStyleLine] = useState(initial.styleLine);
   const [bodyNotes, setBodyNotes] = useState(initial.bodyNotes);
   const [location, setLocation] = useState<Place | null>(initial.location);
+  const [coldOffset, setColdOffset] = useState(initial.coldOffset ?? 0);
   const [query, setQuery] = useState("");
   const [places, setPlaces] = useState<Place[]>([]);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
@@ -29,7 +30,7 @@ export function ProfileForm({ initial }: { initial: Profile }) {
     const res = await fetch("/api/profile", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ styleLine, bodyNotes, location }),
+      body: JSON.stringify({ styleLine, bodyNotes, location, coldOffset }),
     });
     setState(res.ok ? "saved" : "error");
   }
@@ -49,6 +50,24 @@ export function ProfileForm({ initial }: { initial: Profile }) {
           placeholder="e.g. 1.80 m, broad shoulders, prefer roomy trousers" className="field leading-relaxed" />
         <span className="text-xs text-muted">Optional. Helps with proportions and how cuts sit on you.</span>
       </label>
+
+      <div className="flex flex-col gap-1.5" role="group" aria-labelledby="cold-label">
+        <span id="cold-label" className="text-sm font-medium">How do you feel the cold?</span>
+        <div className="flex flex-wrap gap-1.5">
+          {COLD_OFFSETS.map((o) => (
+            <button key={o.value} type="button" aria-pressed={coldOffset === o.value}
+              onClick={() => { setColdOffset(o.value); setState("idle"); }}
+              className={`chip ${coldOffset === o.value ? "chip-on" : "hover:text-ink"}`}>
+              {o.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-muted">
+          {coldOffset === 0
+            ? "The stylist dresses you for the forecast."
+            : `The stylist dresses you as if it were ${Math.abs(coldOffset)}°C ${coldOffset > 0 ? "warmer" : "colder"} than the forecast${coldOffset > 0 ? ", but still brings a jacket when it's actually cool" : ""}.`}
+        </span>
+      </div>
 
       <div className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">City for weather</span>
