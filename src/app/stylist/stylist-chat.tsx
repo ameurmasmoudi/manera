@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport } from "ai";
@@ -8,7 +8,7 @@ import { ArrowUp, Check, CircleNotch, Stop, Warning } from "@phosphor-icons/reac
 import type { StylistUIMessage } from "@/lib/stylist/agent";
 import type { OutfitFeedback } from "@/lib/store/types";
 import { OutfitCard, OutfitSkeleton } from "@/components/outfit-card";
-import { Bouton, BoutonHello, BoutonStage, type BoutonState } from "@/components/bouton";
+import { Bouton, BoutonStage, type BoutonState } from "@/components/bouton";
 
 const STARTERS = [
   "Dinner date tonight",
@@ -25,10 +25,18 @@ const PROGRESS: Record<string, [running: string, done: string]> = {
 export function StylistChat({ availableCount }: { availableCount: number }) {
   const [input, setInput] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
+  // One bouton for the whole page: on the empty chat he stands on a placeholder (heroRef), and on the
+  // first message that same bouton flies to the middle. No swap, so nothing pops.
+  const heroRef = useRef<HTMLDivElement>(null);
+  const [heroAt, setHeroAt] = useState<{ x: number; y: number } | null>(null);
+  // First message: the greeting fades out for a moment before the chat takes its place.
+  const [leaving, setLeaving] = useState(false);
+  const hello = useHello();
   const { messages, sendMessage, status, stop, error, regenerate } = useChat<StylistUIMessage>({
     transport: new DefaultChatTransport({ api: "/api/stylist" }),
   });
-  const busy = status === "submitted" || status === "streaming";
+  const busy = status === "submitted" || status === "streaming" || leaving;
+  const empty = messages.length === 0;
   const boutonState = useDockState(messages, busy);
   // Working on a fresh answer: he takes the middle of the screen. Once outfits show, he moves aside.
   const spot = boutonState === "think" ? "center" : "perch";
@@ -49,25 +57,41 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
     return { replaced, agentFeedback };
   }, [messages]);
 
+  // Keep the hero spot on the placeholder while the greeting shows (it can move on resize and scroll).
+  useLayoutEffect(() => {
+    if (!empty || leaving) return;
+    const measure = () => {
+      const r = heroRef.current?.getBoundingClientRect();
+      if (r) setHeroAt({ x: r.left + r.width / 2, y: r.top + r.height / 2 });
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    window.addEventListener("scroll", measure, { passive: true });
+    return () => { window.removeEventListener("resize", measure); window.removeEventListener("scroll", measure); };
+  }, [empty, leaving]);
+
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, status]);
 
   function send(text: string) {
     if (!text.trim() || busy) return;
-    sendMessage({ text: text.trim() });
     setInput("");
+    if (!empty) return void sendMessage({ text: text.trim() });
+    // bouton takes off right away; the chat appears once the greeting has faded.
+    setLeaving(true);
+    setTimeout(() => { sendMessage({ text: text.trim() }); setLeaving(false); }, 350);
   }
 
   return (
     <main className="mx-auto flex w-full max-w-2xl flex-1 flex-col px-4 md:px-6">
       <div className="flex-1 py-6 md:py-10">
         {messages.length === 0 ? (
-          <EmptyState availableCount={availableCount} onPick={send} />
+          <EmptyState availableCount={availableCount} onPick={send} heroRef={heroRef} leaving={leaving} />
         ) : (
           <ol className="flex flex-col gap-6">
             {messages.map((m) => (
-              <li key={m.id} className={m.role === "user" ? "flex justify-end" : "flex flex-col gap-3"}>
+              <li key={m.id} className={m.role === "user" ? "flex justify-end animate-[card-in_.4s_ease-out_both]" : "flex flex-col gap-3"}>
                 {m.role === "user"
                   ? <p className="max-w-[85%] rounded-3xl rounded-br-md bg-ink px-4 py-2.5 text-sm font-medium text-bg">{m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}</p>
                   : m.parts.map((part, i) => <AssistantPart key={i} part={part} replaced={replaced} agentFeedback={agentFeedback} />)}
@@ -87,7 +111,14 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
       </div>
 
       {/* One bouton per screen: on the empty state he is the big one, in a conversation he floats. */}
-      {messages.length > 0 && <BoutonStage state={boutonState} spot={spot} say={boutonLine(boutonState, messages, status)} />}
+      {availableCount > 0 && (!empty || heroAt) && (
+        <BoutonStage
+          state={empty ? (leaving ? "think" : hello) : boutonState}
+          spot={empty ? (leaving ? "center" : "hero") : spot}
+          say={empty ? (leaving ? "Digging through your wardrobe" : null) : boutonLine(boutonState, messages, status)}
+          heroAt={heroAt}
+        />
+      )}
 
       <div className="sticky bottom-20 z-40 mb-4 flex items-end md:bottom-4">
       <form
@@ -174,7 +205,12 @@ function ProgressRow({ label, running }: { label: string; running?: boolean }) {
   );
 }
 
-function EmptyState({ availableCount, onPick }: { availableCount: number; onPick: (text: string) => void }) {
+function EmptyState({ availableCount, onPick, heroRef, leaving }: {
+  availableCount: number;
+  onPick: (text: string) => void;
+  heroRef: React.RefObject<HTMLDivElement | null>;
+  leaving: boolean;
+}) {
   if (availableCount === 0) {
     return (
       <div className="flex flex-col items-center gap-4 pt-6 text-center">
@@ -186,8 +222,9 @@ function EmptyState({ availableCount, onPick }: { availableCount: number; onPick
     );
   }
   return (
-    <div className="flex flex-col items-center gap-6 pt-4 text-center">
-      <BoutonHello size={240} className="-my-6" />
+    <div className={`flex flex-col items-center gap-6 pt-4 text-center transition-[opacity,translate] duration-300 ${leaving ? "-translate-y-2 opacity-0" : ""}`}>
+      {/* Placeholder: the page's one floating bouton (BoutonStage) stands here. */}
+      <div ref={heroRef} className="-my-6 size-60" aria-hidden="true" />
       <div className="flex flex-col gap-2">
         <h1 className="text-4xl font-bold md:text-5xl">Hey! What are we dressing for?</h1>
         <p className="text-muted">Outfits from the <span className="font-semibold text-accent">{availableCount}</span> pieces you can wear today.</p>
@@ -197,6 +234,16 @@ function EmptyState({ availableCount, onPick }: { availableCount: number; onPick
       </div>
     </div>
   );
+}
+
+/** "hey" for a couple of seconds after the page opens, then idle. */
+function useHello(): BoutonState {
+  const [state, setState] = useState<BoutonState>("hey");
+  useEffect(() => {
+    const t = setTimeout(() => setState("idle"), 2200);
+    return () => clearTimeout(t);
+  }, []);
+  return state;
 }
 
 /**

@@ -95,13 +95,17 @@
 .bt-stage {
   position: fixed; z-index: 35; pointer-events: none;
   translate: -50% -50%;
-  transition: left .9s cubic-bezier(.34, 1.25, .64, 1), top .9s cubic-bezier(.34, 1.25, .64, 1),
-    width .9s cubic-bezier(.34, 1.25, .64, 1), height .9s cubic-bezier(.34, 1.25, .64, 1);
+  /* Glide, no overshoot: a bounce on position and size at the same time read as a jolt. */
+  transition: left 1.1s cubic-bezier(.65, 0, .35, 1), top 1.1s cubic-bezier(.65, 0, .35, 1),
+    width 1.1s cubic-bezier(.65, 0, .35, 1), height 1.1s cubic-bezier(.65, 0, .35, 1);
   animation: bt-arrive .5s ease-out both;
 }
-.bt-stage > .bt-wander { width: 100%; height: 100%; }
+.bt-stage > .bt-wander, .bt-lean { width: 100%; height: 100%; }
 .bt-stage .bt { width: 100%; height: 100%; }
 .bt-stage[data-spot="center"] { left: 50%; top: 42%; width: 230px; height: 230px; }
+/* The greeting spot on the empty chat: follows the page's placeholder exactly (no lag while scrolling).
+   Leaving it still animates, because a transition uses the destination's timing. */
+.bt-stage[data-spot="hero"] { left: var(--hero-x); top: var(--hero-y); width: 240px; height: 240px; transition: none; }
 /* Phones and tablets: bottom-right, just above the input. */
 .bt-stage[data-spot="perch"] { left: calc(100% - 50px); top: calc(100% - 210px); width: 96px; height: 96px; }
 @media (min-width: 768px) { .bt-stage[data-spot="perch"] { top: calc(100% - 150px); } }
@@ -129,14 +133,16 @@
   .bt-stage[data-spot="roam-b"] { left: calc(50% + 21rem + 7rem); top: 26%; width: 120px; height: 120px; }
   .bt-stage[data-spot="roam-c"] { left: calc(50% - 21rem - 7rem); top: 70%; width: 140px; height: 140px; }
 }
-/* Leaning into the flight: tilts the way he's going, settles when he arrives. */
-.bt-stage[data-roaming="true"] > .bt-wander { animation: bt-fly 2.2s ease-in-out both; }
-.bt-stage[data-roaming="true"][data-heading="left"] > .bt-wander { animation-name: bt-fly-left; }
+/* Leaning into the flight: tilts the way he's going, settles when he arrives (own layer, so the drift goes on). */
+.bt-stage[data-roaming="true"] .bt-lean { animation: bt-fly 2.2s ease-in-out both; }
+.bt-stage[data-roaming="true"][data-heading="left"] .bt-lean { animation-name: bt-fly-left; }
 @keyframes bt-fly { 0%, 100% { transform: rotate(0); } 30%, 70% { transform: rotate(12deg) translateY(-8px); } }
 @keyframes bt-fly-left { 0%, 100% { transform: rotate(0); } 30%, 70% { transform: rotate(-12deg) translateY(-8px); } }
 
-/* Wherever he is, he never sits still: a slow drift on top of the hover. */
-.bt-stage:not([data-spot="center"]):not([data-roaming="true"]) > .bt-wander { animation: bt-wander 11s ease-in-out infinite; }
+/* Wherever he is, he never sits still: a slow drift on top of the hover. It pauses in the middle
+   instead of stopping, so he never snaps back to zero when he starts thinking. */
+.bt-stage > .bt-wander { animation: bt-wander 11s ease-in-out infinite; }
+.bt-stage[data-spot="center"] > .bt-wander { animation-play-state: paused; }
 @keyframes bt-wander {
   0%, 100% { transform: translate(0, 0) rotate(0); }
   25% { transform: translate(-14px, -10px) rotate(-3deg); }
@@ -161,11 +167,11 @@
 /* The rest of the screen steps back while he works in the middle. */
 .bt-scrim {
   position: fixed; inset: 0; z-index: 30; pointer-events: none;
-  background: rgb(24 61 46 / .7); backdrop-filter: blur(3px);
-  opacity: 0; transition: opacity .5s ease;
+  background: rgb(24 61 46 / .35);
+  opacity: 0; transition: opacity .9s ease;
 }
 .bt-scrim[data-on="true"] { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) {
-  .bt-stage, .bt-stage > .bt-wander, .bt-say { animation: none !important; transition: none !important; }
+  .bt-stage, .bt-stage > .bt-wander, .bt-lean, .bt-say { animation: none !important; transition: none !important; }
 }

@@ -88,16 +88,23 @@ export function BoutonHello({ size, className, after = "idle" }: { size?: number
  * the rest, "perch" hovers off to the side. Moving between spots is a spring flight. `say` is a short
  * speech bubble ("Checking an outfit"), or nothing.
  */
-export function BoutonStage({ state, spot, say }: { state: BoutonState; spot: "center" | "perch"; say?: string | null }) {
+export function BoutonStage({ state, spot, say, heroAt }: {
+  state: BoutonState;
+  /** hero = the big greeting spot on the empty chat, at `heroAt` (viewport px, set by the page). */
+  spot: "hero" | "center" | "perch";
+  say?: string | null;
+  heroAt?: { x: number; y: number } | null;
+}) {
   const roam = useRoam(spot === "perch" && state === "idle");
-  const at = spot === "center" ? CENTER : ROAM_SPOTS[roam.index];
+  const at = spot === "center" ? CENTER : spot === "hero" ? HERO : ROAM_SPOTS[roam.index];
+  const vars = heroAt ? ({ "--hero-x": `${heroAt.x}px`, "--hero-y": `${heroAt.y}px` } as React.CSSProperties) : undefined;
   return (
     <>
       <div className="bt-scrim" data-on={spot === "center"} aria-hidden="true" />
-      <div className="bt-stage" data-spot={at.name} data-side={at.side}
-        data-roaming={spot !== "center" && roam.flying} data-heading={roam.heading}>
+      <div className="bt-stage" style={vars} data-spot={at.name} data-side={at.side}
+        data-roaming={spot === "perch" && roam.flying} data-heading={roam.heading}>
         <div className="bt-wander">
-          <Bouton state={state} />
+          <div className="bt-lean"><Bouton state={state} /></div>
         </div>
         {say && <p key={say} className="bt-say" role="status">{say}</p>}
       </div>
@@ -113,6 +120,7 @@ const ROAM_SPOTS = [
   { name: "roam-c", side: "left" },
 ] as const;
 const CENTER = { name: "center", side: undefined } as const;
+const HERO = { name: "hero", side: undefined } as const;
 
 /** While `active`, picks a new spot every 7 to 13 s. Stays put when not active or motion is reduced. */
 function useRoam(active: boolean) {
