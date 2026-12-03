@@ -48,7 +48,7 @@ Vercel is the hub: it serves the app, runs the agent, and talks to Gemini and Po
 | Stylist agent model | Google Gemini API, free tier | Plans outfits, calls tools, explains choices | Free |
 | Database | Neon Postgres, free tier | Items, tags, outfits, ratings, wear log, taste profile, body profile | Free |
 | Photo files | Neon Object Storage | Original photos and background-removed cutouts | Free |
-| Background removal | User's browser (`@imgly/background-removal`) | Cuts the item out of the photo before upload | Free |
+| Background removal | User's browser (RMBG-1.4 via `onnxruntime-web`, 44 MB model cached after the first use) | Cuts the item out of the photo before upload | Free for non-commercial use (BRIA licence) |
 | Taste-profile update | Vercel Function, triggered after new ratings | Summarises rating history into the taste profile | Free |
 | Secrets | Vercel environment variables | `GEMINI_API_KEY`, Neon connection string, storage keys | Free |
 
