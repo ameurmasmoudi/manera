@@ -87,3 +87,85 @@
 @media (prefers-reduced-motion: reduce) {
   .bt * { animation: none !important; transition: none !important; }
 }
+
+/*
+ * The stage: bouton as a floating helper, not a sticker. He flies (left/top/size spring) between spots:
+ * center while the stylist works, a perch where he hovers and drifts once outfits are on screen.
+ */
+.bt-stage {
+  position: fixed; z-index: 35; pointer-events: none;
+  translate: -50% -50%;
+  transition: left .9s cubic-bezier(.34, 1.25, .64, 1), top .9s cubic-bezier(.34, 1.25, .64, 1),
+    width .9s cubic-bezier(.34, 1.25, .64, 1), height .9s cubic-bezier(.34, 1.25, .64, 1);
+  animation: bt-arrive .5s ease-out both;
+}
+.bt-stage > .bt-wander { width: 100%; height: 100%; }
+.bt-stage .bt { width: 100%; height: 100%; }
+.bt-stage[data-spot="center"] { left: 50%; top: 42%; width: 230px; height: 230px; }
+/* Phones and tablets: bottom-right, just above the input. */
+.bt-stage[data-spot="perch"] { left: calc(100% - 50px); top: calc(100% - 210px); width: 96px; height: 96px; }
+@media (min-width: 768px) { .bt-stage[data-spot="perch"] { top: calc(100% - 150px); } }
+/* Wide screens: in the free space right of the chat column (max-w-2xl = 42rem). */
+@media (min-width: 1100px) { .bt-stage[data-spot="perch"] { left: calc(50% + 21rem + 6rem); top: 58%; width: 150px; height: 150px; } }
+
+/*
+ * Roaming: when idle he flies around the edges of the screen, never parking on the middle of the content.
+ * Phones: left and right edges at different heights. Wide screens: both gutters beside the chat column.
+ */
+.bt-stage[data-roaming="true"] {
+  transition: left 2.2s cubic-bezier(.45, 0, .25, 1), top 2.2s cubic-bezier(.45, 0, .25, 1),
+    width 2.2s ease-in-out, height 2.2s ease-in-out;
+}
+.bt-stage[data-spot="roam-a"] { left: 50px; top: 32%; width: 88px; height: 88px; }
+.bt-stage[data-spot="roam-b"] { left: calc(100% - 50px); top: 24%; width: 88px; height: 88px; }
+.bt-stage[data-spot="roam-c"] { left: 50px; top: calc(100% - 230px); width: 88px; height: 88px; }
+@media (min-width: 768px) {
+  .bt-stage[data-spot="roam-a"] { left: 70px; }
+  .bt-stage[data-spot="roam-b"] { left: calc(100% - 70px); top: 30%; }
+  .bt-stage[data-spot="roam-c"] { left: 70px; top: calc(100% - 170px); }
+}
+@media (min-width: 1100px) {
+  .bt-stage[data-spot="roam-a"] { left: calc(50% - 21rem - 6rem); top: 34%; width: 130px; height: 130px; }
+  .bt-stage[data-spot="roam-b"] { left: calc(50% + 21rem + 7rem); top: 26%; width: 120px; height: 120px; }
+  .bt-stage[data-spot="roam-c"] { left: calc(50% - 21rem - 7rem); top: 70%; width: 140px; height: 140px; }
+}
+/* Leaning into the flight: tilts the way he's going, settles when he arrives. */
+.bt-stage[data-roaming="true"] > .bt-wander { animation: bt-fly 2.2s ease-in-out both; }
+.bt-stage[data-roaming="true"][data-heading="left"] > .bt-wander { animation-name: bt-fly-left; }
+@keyframes bt-fly { 0%, 100% { transform: rotate(0); } 30%, 70% { transform: rotate(12deg) translateY(-8px); } }
+@keyframes bt-fly-left { 0%, 100% { transform: rotate(0); } 30%, 70% { transform: rotate(-12deg) translateY(-8px); } }
+
+/* Wherever he is, he never sits still: a slow drift on top of the hover. */
+.bt-stage:not([data-spot="center"]):not([data-roaming="true"]) > .bt-wander { animation: bt-wander 11s ease-in-out infinite; }
+@keyframes bt-wander {
+  0%, 100% { transform: translate(0, 0) rotate(0); }
+  25% { transform: translate(-14px, -10px) rotate(-3deg); }
+  50% { transform: translate(-4px, -22px) rotate(2deg); }
+  75% { transform: translate(8px, -8px) rotate(3deg); }
+}
+@keyframes bt-arrive { from { opacity: 0; scale: .6; } to { opacity: 1; scale: 1; } }
+
+/* What he says: under him in the middle, above him on the perch. */
+.bt-say {
+  position: absolute; left: 50%; translate: -50% 0; white-space: nowrap;
+  border-radius: 999px; background: var(--ink); color: var(--bg); font-size: .85rem; font-weight: 600;
+  padding: .4rem .85rem; box-shadow: 0 8px 20px -8px rgb(8 20 14 / .6);
+  animation: bt-say-in .35s cubic-bezier(.34, 1.56, .64, 1) both;
+}
+.bt-stage[data-spot="center"] .bt-say { top: 100%; margin-top: .25rem; }
+.bt-stage:not([data-spot="center"]) .bt-say { bottom: 100%; left: auto; right: 0; translate: 0 0; margin-bottom: -.25rem; }
+/* On the left edge the bubble opens to the right, so it stays on screen. */
+.bt-stage[data-side="left"] .bt-say { right: auto; left: 0; }
+@keyframes bt-say-in { from { opacity: 0; transform: translateY(6px) scale(.9); } to { opacity: 1; transform: none; } }
+
+/* The rest of the screen steps back while he works in the middle. */
+.bt-scrim {
+  position: fixed; inset: 0; z-index: 30; pointer-events: none;
+  background: rgb(24 61 46 / .7); backdrop-filter: blur(3px);
+  opacity: 0; transition: opacity .5s ease;
+}
+.bt-scrim[data-on="true"] { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .bt-stage, .bt-stage > .bt-wander, .bt-say { animation: none !important; transition: none !important; }
+}

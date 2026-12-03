@@ -83,6 +83,62 @@ export function BoutonHello({ size, className, after = "idle" }: { size?: number
   return <Bouton state={state} size={size} className={className} />;
 }
 
+/**
+ * bouton as a floating helper (styles in bouton.css): "center" takes the middle of the screen and dims
+ * the rest, "perch" hovers off to the side. Moving between spots is a spring flight. `say` is a short
+ * speech bubble ("Checking an outfit"), or nothing.
+ */
+export function BoutonStage({ state, spot, say }: { state: BoutonState; spot: "center" | "perch"; say?: string | null }) {
+  const roam = useRoam(spot === "perch" && state === "idle");
+  const at = spot === "center" ? CENTER : ROAM_SPOTS[roam.index];
+  return (
+    <>
+      <div className="bt-scrim" data-on={spot === "center"} aria-hidden="true" />
+      <div className="bt-stage" data-spot={at.name} data-side={at.side}
+        data-roaming={spot !== "center" && roam.flying} data-heading={roam.heading}>
+        <div className="bt-wander">
+          <Bouton state={state} />
+        </div>
+        {say && <p key={say} className="bt-say" role="status">{say}</p>}
+      </div>
+    </>
+  );
+}
+
+/** Where he can hang out (positions per screen size in bouton.css). The first one is home. */
+const ROAM_SPOTS = [
+  { name: "perch", side: "right" },
+  { name: "roam-a", side: "left" },
+  { name: "roam-b", side: "right" },
+  { name: "roam-c", side: "left" },
+] as const;
+const CENTER = { name: "center", side: undefined } as const;
+
+/** While `active`, picks a new spot every 7 to 13 s. Stays put when not active or motion is reduced. */
+function useRoam(active: boolean) {
+  const [index, setIndex] = useState(0);
+  const [flying, setFlying] = useState(false);
+  const [heading, setHeading] = useState<"left" | "right">("left");
+  useEffect(() => {
+    if (!active || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const t = setTimeout(() => {
+      const options = ROAM_SPOTS.map((_, n) => n).filter((n) => n !== index);
+      const to = options[Math.floor(Math.random() * options.length)];
+      setHeading(ROAM_SPOTS[to].side);
+      setIndex(to);
+      setFlying(true);
+    }, 7000 + Math.random() * 6000);
+    return () => clearTimeout(t);
+  }, [active, index]);
+  // Landing is separate, so a flight always finishes even if he stops roaming mid-air.
+  useEffect(() => {
+    if (!flying) return;
+    const t = setTimeout(() => setFlying(false), 2200);
+    return () => clearTimeout(t);
+  }, [flying]);
+  return { index, flying, heading };
+}
+
 /** bouton's still face, for the logo and other tiny spots. No motion. */
 export function BoutonFace({ size = 28, className = "" }: { size?: number; className?: string }) {
   return (

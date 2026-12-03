@@ -8,7 +8,7 @@ import { ArrowUp, Check, CircleNotch, Stop, Warning } from "@phosphor-icons/reac
 import type { StylistUIMessage } from "@/lib/stylist/agent";
 import type { OutfitFeedback } from "@/lib/store/types";
 import { OutfitCard, OutfitSkeleton } from "@/components/outfit-card";
-import { Bouton, BoutonHello, type BoutonState } from "@/components/bouton";
+import { Bouton, BoutonHello, BoutonStage, type BoutonState } from "@/components/bouton";
 
 const STARTERS = [
   "Dinner date tonight",
@@ -30,6 +30,8 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
   });
   const busy = status === "submitted" || status === "streaming";
   const boutonState = useDockState(messages, busy);
+  // Working on a fresh answer: he takes the middle of the screen. Once outfits show, he moves aside.
+  const spot = boutonState === "think" ? "center" : "perch";
 
   // Read once across the whole chat:
   //  - outfits replaced by a follow-up edit are dimmed instead of shown as a 4th option,
@@ -84,9 +86,10 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
         <div ref={endRef} />
       </div>
 
-      <div className="sticky bottom-20 mb-4 flex items-end gap-1 md:bottom-4">
-      {/* One bouton per screen: on the empty state he is the big one, in a conversation he docks here. */}
-      {messages.length > 0 && <Bouton state={boutonState} size={76} className="-mb-1 -ml-2 shrink-0" />}
+      {/* One bouton per screen: on the empty state he is the big one, in a conversation he floats. */}
+      {messages.length > 0 && <BoutonStage state={boutonState} spot={spot} say={boutonLine(boutonState, messages, status)} />}
+
+      <div className="sticky bottom-20 z-40 mb-4 flex items-end md:bottom-4">
       <form
         onSubmit={(e) => { e.preventDefault(); send(input); }}
         className="flex flex-1 items-end gap-2 rounded-[1.75rem] border border-line bg-surface p-1.5 pl-4 shadow-[0_10px_30px_-10px_rgb(10_20_15/0.6)]"
@@ -236,6 +239,23 @@ function useDockState(messages: StylistUIMessage[], busy: boolean): BoutonState 
   if (approved) return "approved";
   if (busy) return lastHasOutfit ? "present" : "think";
   return linger ? "present" : "idle";
+}
+
+/** What bouton says in his bubble: what he's doing while he works, a word when you like something. */
+function boutonLine(state: BoutonState, messages: StylistUIMessage[], status: string): string | null {
+  if (state === "approved") return "Nice pick!";
+  if (state === "present") return "Here's what I found";
+  if (state !== "think") return null;
+  const last = messages.at(-1);
+  const part = status === "submitted" || last?.role !== "assistant" ? undefined : last.parts.findLast((p) => p.type !== "step-start");
+  switch (part?.type) {
+    case "tool-search_references": return "Looking at your inspo";
+    case "tool-evaluate_outfit": return "Checking it works for today";
+    case "tool-propose_outfit": return "Laying it out";
+    case "tool-record_feedback": return "Noting that";
+    case "text": return "Writing it up";
+    default: return "Digging through your wardrobe";
+  }
 }
 
 function readError(error: Error): string {
