@@ -1,38 +1,27 @@
 @import "tailwindcss";
 
 /*
- * Manera design tokens.
- * Monochrome base + ONE accent (forest green), light and dark follow the system.
- * Shape rule: buttons and chips are full pills, cards and photos are 16px, inputs are 12px.
+ * Manera design tokens: bouton's world.
+ * Always deep green (one theme, no light mode): cream text, butter-yellow accent,
+ * clothing photos sit on cream "paper" so green and dark pieces stay visible.
+ * Shape rule: buttons and chips are full pills, cards and photos are 16px, inputs are 14px.
  */
 :root {
-  --bg: #f4f4f2;
-  --surface: #fcfcfb;
-  --line: #e1e1dc;
-  --ink: #141615;
-  --muted: #5c605d;
-  --accent: #2f6b52;
-  --accent-soft: #e3eee8;
-  --on-accent: #fcfcfb;
-  --warn: #8a5a12;
-  --warn-soft: #f6ecd9;
-  --danger: #a3342b;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1110;
-    --surface: #181a19;
-    --line: #2b2e2c;
-    --ink: #eceeec;
-    --muted: #a0a5a1;
-    --accent: #7cc4a1;
-    --accent-soft: #1c2c25;
-    --on-accent: #0f1110;
-    --warn: #e7b765;
-    --warn-soft: #2e2617;
-    --danger: #f08a80;
-  }
+  color-scheme: dark;
+  --bg: #1f4a38;
+  --bg-deep: #183d2e;
+  --surface: #2f6b52;
+  --line: rgb(245 236 220 / 0.16);
+  --ink: #f5ecdc;
+  --muted: #a9c7b8;
+  --accent: #f2c14e;
+  --accent-soft: rgb(242 193 78 / 0.16);
+  --on-accent: #141615;
+  --paper: #f5ecdc;
+  --paper-ink: #141615;
+  --warn: #ffb38f;
+  --warn-soft: rgb(255 107 74 / 0.14);
+  --danger: #ff9a8a;
 }
 
 @theme inline {
@@ -47,7 +36,11 @@
   --color-warn: var(--warn);
   --color-warn-soft: var(--warn-soft);
   --color-danger: var(--danger);
+  --color-bg-deep: var(--bg-deep);
+  --color-paper: var(--paper);
+  --color-paper-ink: var(--paper-ink);
   --font-sans: var(--font-geist-sans);
+  --font-display: var(--font-bricolage);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -55,6 +48,13 @@ body {
   background: var(--bg);
   color: var(--ink);
 }
+
+h1, h2, h3 {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+}
+
+::selection { background: var(--accent); color: var(--on-accent); }
 
 @utility btn {
   display: inline-flex;
@@ -64,12 +64,14 @@ body {
   border-radius: 9999px;
   padding: 0.625rem 1.125rem;
   font-size: 0.875rem;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
-  background: var(--ink);
-  color: var(--bg);
-  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms;
-  &:active { transform: scale(0.98); }
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 3px 0 0 rgb(20 22 21 / 0.25);
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 150ms, opacity 150ms;
+  &:hover { transform: translateY(-1px); box-shadow: 0 4px 0 0 rgb(20 22 21 / 0.25); }
+  &:active { transform: translateY(2px) scale(0.98); box-shadow: 0 1px 0 0 rgb(20 22 21 / 0.25); }
   &:disabled { opacity: 0.45; pointer-events: none; }
 }
 
@@ -86,7 +88,7 @@ body {
   border: 1px solid var(--line);
   color: var(--ink);
   transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), background 150ms;
-  &:hover { background: var(--surface); }
+  &:hover { background: var(--surface); border-color: rgb(245 236 220 / 0.35); }
   &:active { transform: scale(0.98); }
   &:disabled { opacity: 0.45; pointer-events: none; }
 }
@@ -100,20 +102,22 @@ body {
   font-size: 0.8125rem;
   border: 1px solid var(--line);
   color: var(--muted);
-  transition: background 150ms, color 150ms, border-color 150ms;
+  transition: background 150ms, color 150ms, border-color 150ms, transform 150ms;
+  &:active { transform: scale(0.96); }
 }
 
 @utility chip-on {
   border-color: var(--ink);
   background: var(--ink);
   color: var(--bg);
+  font-weight: 500;
 }
 
 @utility field {
   width: 100%;
-  border-radius: 0.75rem;
+  border-radius: 0.875rem;
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--bg-deep);
   padding: 0.5625rem 0.75rem;
   font-size: 0.875rem;
   color: var(--ink);
@@ -121,10 +125,24 @@ body {
   &:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 }
 
+/*
+ * Clothing cutouts (transparent PNGs) sit straight on the green, no backdrop:
+ * a thin cream edge keeps dark and green pieces visible, a soft shadow makes them float.
+ */
+@utility cutout {
+  filter: drop-shadow(0 0 1px rgb(245 236 220 / 0.55)) drop-shadow(0 10px 14px rgb(8 20 14 / 0.45));
+}
+
 @utility label {
   font-size: 0.75rem;
   font-weight: 500;
   color: var(--muted);
+}
+
+/* Outfit cards pop in, like bouton handing them over. */
+@keyframes card-in {
+  from { opacity: 0; transform: translateY(14px) scale(.97); }
+  to { opacity: 1; transform: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

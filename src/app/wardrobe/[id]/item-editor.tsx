@@ -67,8 +67,8 @@ export function ItemEditor({ id, image, initialTags, initialFit, initialStatus, 
       </header>
 
       <div className="grid grid-cols-1 gap-8 md:grid-cols-[2fr_3fr]">
-        <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-surface md:sticky md:top-24 md:self-start">
-          <Image src={image} alt={itemName(tags)} fill unoptimized sizes="(min-width: 768px) 40vw, 100vw" className="object-contain p-6" priority />
+        <div className="relative aspect-[3/4] rounded-2xl bg-surface/60 md:sticky md:top-24 md:self-start">
+          <Image src={image} alt={itemName(tags)} fill unoptimized sizes="(min-width: 768px) 40vw, 100vw" className="cutout object-contain p-8" priority />
         </div>
 
         <div className="flex flex-col gap-8">

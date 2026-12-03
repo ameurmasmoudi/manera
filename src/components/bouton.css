@@ -1,0 +1,89 @@
+/*
+ * bouton's rig: the same shapes and motion as design/mascot/bouton-motion.html.
+ * The body springs between poses, the thread morphs (CSS `d`; Safari jumps instead of morphing),
+ * and the hover never stops. Class names are prefixed bt- to stay clear of Tailwind.
+ */
+.bt { overflow: visible; }
+.bt-hover { animation: bt-hover 3.6s ease-in-out infinite; }
+.bt-ground { transform-box: fill-box; transform-origin: center; animation: bt-ground 3.6s ease-in-out infinite; }
+.bt-pose { transition: transform .7s cubic-bezier(.34, 1.56, .64, 1); }
+.bt-eyes { transition: transform .45s ease; }
+.bt-eye { transform-box: fill-box; transform-origin: center; animation: bt-blink 4.6s infinite; }
+.bt-open, .bt-happy, .bt-closed { transition: opacity .25s; }
+.bt-happy, .bt-closed { opacity: 0; }
+.bt-tailwrap { transform-origin: 18px 6px; animation: bt-sway 3.2s ease-in-out infinite; }
+.bt-tail {
+  transition: d .7s cubic-bezier(.34, 1.3, .64, 1);
+  d: path("M18 6 C40 10 60 30 70 56 C78 78 74 100 60 110 C50 118 44 110 50 102 C56 94 68 98 74 108");
+}
+.bt-fx { opacity: 0; transition: opacity .3s; }
+.bt-spark { transform-box: fill-box; transform-origin: center; }
+
+/* hey: tilts in, thread waves */
+.bt-s-hey .bt-pose { transform: rotate(-10deg); }
+.bt-s-hey .bt-tail { d: path("M18 6 C50 6 84 -8 96 -36 C104 -58 98 -80 82 -84 C70 -86 66 -74 74 -68 C82 -62 94 -68 100 -80"); }
+.bt-s-hey .bt-tailwrap { animation: bt-wave .55s ease-in-out infinite alternate; }
+.bt-s-hey .bt-eyes { transform: translate(3px, -2px); }
+
+/* thinking: eyes up-left, thread curls into a "?", dots pulse */
+.bt-s-think .bt-pose { transform: rotate(-6deg); }
+.bt-s-think .bt-eyes { transform: translate(-7px, -9px); }
+.bt-s-think .bt-tail { d: path("M18 6 C56 8 92 -6 104 -36 C114 -66 100 -96 74 -104 C50 -110 36 -94 46 -80 C54 -70 72 -72 80 -84"); }
+.bt-s-think .bt-tailwrap { animation: bt-ponder 2.4s ease-in-out infinite; }
+.bt-s-think .bt-fx-think { opacity: 1; }
+
+/* here's your fit: steps aside for the real outfit card, looks at it, thread does a ta-da */
+.bt-s-present .bt-pose { transform: translateX(-30px) rotate(8deg); }
+.bt-s-present .bt-eyes { transform: translate(9px, 1px); }
+.bt-s-present .bt-tail { d: path("M18 6 C44 10 66 0 84 -14 C100 -26 112 -42 128 -46 C140 -49 150 -42 148 -32 C146 -24 136 -24 136 -32"); }
+.bt-s-present .bt-tailwrap { animation: none; }
+.bt-s-present .bt-fx-present { opacity: 1; }
+.bt-s-present .bt-fx-present .bt-spark { animation: bt-spark 1.6s ease-out infinite; }
+
+/* fit approved: squash, hop, happy eyes, thread flicks a check. Plays once. */
+.bt-s-approved .bt-pose { animation: bt-hop 1.6s cubic-bezier(.3, .7, .4, 1) 1 both; }
+.bt-s-approved .bt-open { opacity: 0; }
+.bt-s-approved .bt-happy { opacity: 1; }
+.bt-s-approved .bt-tail { d: path("M18 6 C26 14 34 22 42 30 C46 34 50 34 54 30 C66 14 80 -8 92 -30 C96 -38 100 -46 104 -54"); }
+.bt-s-approved .bt-tailwrap { animation: none; }
+.bt-s-approved .bt-fx-approved { opacity: 1; }
+.bt-s-approved .bt-fx-approved .bt-spark { animation: bt-spark 1.6s ease-out 1 both; }
+
+/* laundry day: sinks low and slow, eyes shut, bubbles */
+.bt-s-laundry .bt-hover { animation-duration: 6s; }
+.bt-s-laundry .bt-pose { transform: translateY(26px) scale(1.06, .88); }
+.bt-s-laundry .bt-open { opacity: 0; }
+.bt-s-laundry .bt-closed { opacity: 1; }
+.bt-s-laundry .bt-tail { d: path("M18 6 C36 20 44 44 40 66 C38 80 32 92 26 96 C22 98 18 98 18 94 C18 92 18 90 18 88 C18 87 18 86 18 86"); }
+.bt-s-laundry .bt-tailwrap { animation: bt-sway 6s ease-in-out infinite; }
+.bt-s-laundry .bt-fx-laundry { opacity: 1; }
+.bt-s-laundry .bt-bubble { animation: bt-bubble 4s ease-in infinite; }
+
+.bt-dot { animation: bt-dot 1.2s ease-in-out infinite; }
+.bt-dot:nth-child(2) { animation-delay: .2s; }
+.bt-dot:nth-child(3) { animation-delay: .4s; }
+.bt-bubble:nth-child(2) { animation-delay: 1.3s; }
+.bt-bubble:nth-child(3) { animation-delay: 2.6s; }
+
+@keyframes bt-hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-14px); } }
+@keyframes bt-ground { 0%, 100% { transform: scale(1); opacity: .9; } 50% { transform: scale(.82); opacity: .55; } }
+@keyframes bt-blink { 0%, 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.1); } }
+@keyframes bt-sway { 0%, 100% { transform: rotate(-5deg); } 50% { transform: rotate(5deg); } }
+@keyframes bt-wave { from { transform: rotate(-12deg); } to { transform: rotate(10deg); } }
+@keyframes bt-ponder { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@keyframes bt-hop {
+  0% { transform: translateY(0) scale(1, 1); }
+  14% { transform: translateY(10px) scale(1.14, .84); }
+  38% { transform: translateY(-56px) scale(.92, 1.1) rotate(-8deg); }
+  56% { transform: translateY(-60px) scale(1, 1) rotate(8deg); }
+  74% { transform: translateY(8px) scale(1.12, .88); }
+  88% { transform: translateY(0) scale(.98, 1.03); }
+  100% { transform: translateY(0) scale(1, 1); }
+}
+@keyframes bt-spark { 0%, 20% { transform: scale(0); opacity: 0; } 35% { transform: scale(1.2); opacity: 1; } 70% { transform: scale(1); opacity: 1; } 100% { transform: scale(.6); opacity: 0; } }
+@keyframes bt-dot { 0%, 100% { transform: translateY(0); opacity: .35; } 50% { transform: translateY(-8px); opacity: 1; } }
+@keyframes bt-bubble { 0% { transform: translateY(0) scale(.6); opacity: 0; } 15% { opacity: .7; } 100% { transform: translateY(-120px) scale(1.1); opacity: 0; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .bt * { animation: none !important; transition: none !important; }
+}

@@ -2,6 +2,7 @@ import { Suspense } from "react";
 import { connection } from "next/server";
 import { getStore, imageUrl } from "@/lib/store";
 import { ReferenceUploader } from "./uploader";
+import { Bouton } from "@/components/bouton";
 import { ReferenceList, type ReferenceCard } from "./reference-list";
 
 export default function ReferencesPage() {
@@ -26,7 +27,12 @@ async function References() {
   await connection();
   const refs = await getStore().listReferences();
   if (refs.length === 0) {
-    return <p className="mt-8 text-sm text-muted">No inspo yet. Five or six screenshots already give the stylist a good read on your taste.</p>;
+    return (
+      <div className="mt-8 flex flex-col items-center gap-2 text-center">
+        <Bouton size={180} className="-my-6" />
+        <p className="max-w-sm text-sm text-muted">No inspo yet. Five or six screenshots already give the stylist a good read on your taste.</p>
+      </div>
+    );
   }
   const cards: ReferenceCard[] = refs.map((r) => ({
     id: r.id,

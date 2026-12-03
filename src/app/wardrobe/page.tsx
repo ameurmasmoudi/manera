@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { Plus } from "@phosphor-icons/react/dist/ssr";
 import { getStore, imageUrl } from "@/lib/store";
 import { itemName } from "@/lib/items";
+import { Bouton } from "@/components/bouton";
 import { WardrobeGrid, type GridItem } from "./wardrobe-grid";
 
 export default function WardrobePage() {
@@ -25,12 +26,14 @@ async function Wardrobe() {
   const items = await getStore().listItems();
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-line p-8">
-        <p className="font-medium">Start with the clothes you wear most.</p>
+      <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line p-8 text-center">
+        <Bouton state="laundry" size={200} className="-my-6" />
+        <p className="font-display text-xl font-bold">Your wardrobe is empty.</p>
         <p className="max-w-md text-sm text-muted">
           Ten items is enough for the stylist to start: a few tops, two bottoms, your shoes, one jacket.
           Each photo takes about a minute.
         </p>
+        <Link href="/add" className="btn mt-2">Add your first item</Link>
       </div>
     );
   }

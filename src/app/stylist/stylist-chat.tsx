@@ -8,6 +8,7 @@ import { ArrowUp, Check, CircleNotch, Stop, Warning } from "@phosphor-icons/reac
 import type { StylistUIMessage } from "@/lib/stylist/agent";
 import type { OutfitFeedback } from "@/lib/store/types";
 import { OutfitCard, OutfitSkeleton } from "@/components/outfit-card";
+import { Bouton, BoutonHello, type BoutonState } from "@/components/bouton";
 
 const STARTERS = [
   "Dinner date tonight",
@@ -28,6 +29,7 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
     transport: new DefaultChatTransport({ api: "/api/stylist" }),
   });
   const busy = status === "submitted" || status === "streaming";
+  const boutonState = useDockState(messages, busy);
 
   // Read once across the whole chat:
   //  - outfits replaced by a follow-up edit are dimmed instead of shown as a 4th option,
@@ -65,7 +67,7 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
             {messages.map((m) => (
               <li key={m.id} className={m.role === "user" ? "flex justify-end" : "flex flex-col gap-3"}>
                 {m.role === "user"
-                  ? <p className="max-w-[85%] rounded-2xl bg-ink px-4 py-2.5 text-sm text-bg">{m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}</p>
+                  ? <p className="max-w-[85%] rounded-3xl rounded-br-md bg-ink px-4 py-2.5 text-sm font-medium text-bg">{m.parts.map((p) => (p.type === "text" ? p.text : "")).join("")}</p>
                   : m.parts.map((part, i) => <AssistantPart key={i} part={part} replaced={replaced} agentFeedback={agentFeedback} />)}
               </li>
             ))}
@@ -82,9 +84,12 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
         <div ref={endRef} />
       </div>
 
+      <div className="sticky bottom-20 mb-4 flex items-end gap-1 md:bottom-4">
+      {/* One bouton per screen: on the empty state he is the big one, in a conversation he docks here. */}
+      {messages.length > 0 && <Bouton state={boutonState} size={76} className="-mb-1 -ml-2 shrink-0" />}
       <form
         onSubmit={(e) => { e.preventDefault(); send(input); }}
-        className="sticky bottom-20 mb-4 flex items-end gap-2 rounded-[1.75rem] border border-line bg-surface p-1.5 pl-4 shadow-[0_8px_30px_-12px_rgb(20_22_21/0.25)] md:bottom-4"
+        className="flex flex-1 items-end gap-2 rounded-[1.75rem] border border-line bg-surface p-1.5 pl-4 shadow-[0_10px_30px_-10px_rgb(10_20_15/0.6)]"
       >
         <label htmlFor="ask" className="sr-only">Ask your stylist</label>
         <textarea
@@ -102,6 +107,7 @@ export function StylistChat({ availableCount }: { availableCount: number }) {
           <button type="submit" disabled={!input.trim()} className="btn h-10 w-10 p-0!" aria-label="Send"><ArrowUp size={18} weight="bold" /></button>
         )}
       </form>
+      </div>
     </main>
   );
 }
@@ -159,7 +165,7 @@ function AssistantPart({ part, replaced, agentFeedback }: {
 function ProgressRow({ label, running }: { label: string; running?: boolean }) {
   return (
     <p className="flex items-center gap-2 text-sm text-muted">
-      {running ? <CircleNotch size={14} className="animate-spin" /> : <Check size={14} />}
+      {running ? <CircleNotch size={14} className="animate-spin text-accent" /> : <Check size={14} weight="bold" className="text-accent" />}
       {label}
     </p>
   );
@@ -168,24 +174,68 @@ function ProgressRow({ label, running }: { label: string; running?: boolean }) {
 function EmptyState({ availableCount, onPick }: { availableCount: number; onPick: (text: string) => void }) {
   if (availableCount === 0) {
     return (
-      <div className="flex flex-col items-start gap-4 pt-10">
-        <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">Your stylist needs a wardrobe first.</h1>
+      <div className="flex flex-col items-center gap-4 pt-6 text-center">
+        <Bouton state="laundry" size={220} className="-my-6" />
+        <h1 className="text-3xl font-bold md:text-4xl">Nothing to style yet.</h1>
         <p className="max-w-md text-muted">Add the clothes you wear most. Ten items is enough to start getting outfits.</p>
         <Link href="/add" className="btn">Add your first item</Link>
       </div>
     );
   }
   return (
-    <div className="flex flex-col gap-6 pt-10">
+    <div className="flex flex-col items-center gap-6 pt-4 text-center">
+      <BoutonHello size={240} className="-my-6" />
       <div className="flex flex-col gap-2">
-        <h1 className="text-3xl font-semibold tracking-tight md:text-4xl">What are we dressing for?</h1>
-        <p className="text-muted">Outfits from the {availableCount} items you can wear today.</p>
+        <h1 className="text-4xl font-bold md:text-5xl">Hey! What are we dressing for?</h1>
+        <p className="text-muted">Outfits from the <span className="font-semibold text-accent">{availableCount}</span> pieces you can wear today.</p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        {STARTERS.map((s) => <button key={s} className="chip hover:text-ink" onClick={() => onPick(s)}>{s}</button>)}
+      <div className="flex max-w-lg flex-wrap justify-center gap-2">
+        {STARTERS.map((s) => <button key={s} className="chip hover:border-accent hover:text-ink" onClick={() => onPick(s)}>{s}</button>)}
       </div>
     </div>
   );
+}
+
+/**
+ * What the docked bouton does, following the chat (design/README.md):
+ * thinking while the stylist works, "here's your fit" while outfits arrive and a few seconds after,
+ * a hop when you like or wear one, idle otherwise.
+ */
+function useDockState(messages: StylistUIMessage[], busy: boolean): BoutonState {
+  const last = messages.at(-1);
+  const lastHasOutfit = last?.role === "assistant" && last.parts.some(
+    (p) => p.type === "tool-propose_outfit" && p.state === "output-available" && p.output.ok,
+  );
+
+  // Keep presenting for a moment after the answer finishes.
+  const [prevBusy, setPrevBusy] = useState(busy);
+  const [linger, setLinger] = useState(false);
+  if (busy !== prevBusy) {
+    setPrevBusy(busy);
+    setLinger(!busy && lastHasOutfit);
+  }
+  useEffect(() => {
+    if (!linger) return;
+    const t = setTimeout(() => setLinger(false), 3500);
+    return () => clearTimeout(t);
+  }, [linger]);
+
+  // OutfitFeedbackBar fires this when you rate an outfit "good" or wear it.
+  const [approved, setApproved] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const onApproved = () => {
+      setApproved(true);
+      clearTimeout(t);
+      t = setTimeout(() => setApproved(false), 1700);
+    };
+    window.addEventListener("bouton:approved", onApproved);
+    return () => { window.removeEventListener("bouton:approved", onApproved); clearTimeout(t); };
+  }, []);
+
+  if (approved) return "approved";
+  if (busy) return lastHasOutfit ? "present" : "think";
+  return linger ? "present" : "idle";
 }
 
 function readError(error: Error): string {

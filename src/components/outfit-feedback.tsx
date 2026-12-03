@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Check, Scales, ThumbsDown, ThumbsUp, TShirt, WashingMachine } from "@phosphor-icons/react";
 import { FEEDBACK_CHIPS, type FeedbackChip, type OutfitFeedback, type Rating } from "@/lib/store/types";
+import { celebrate } from "./bouton";
 
 const RATING_BUTTONS: { rating: Rating; label: string; Icon: typeof ThumbsUp }[] = [
   { rating: "good", label: "Good", Icon: ThumbsUp },
@@ -51,6 +52,7 @@ export function OutfitFeedbackBar({ outfitId, feedback, wornOn }: {
         body: JSON.stringify(next ?? { rating: null }),
       });
       if (!res.ok) throw new Error((await res.json()).error ?? "Saving failed");
+      if (next?.rating === "good" && before?.rating !== "good") celebrate();
     } catch (e) {
       setCurrent(before);
       setError(e instanceof Error ? e.message : "Saving the rating failed.");
@@ -84,6 +86,7 @@ export function OutfitFeedbackBar({ outfitId, feedback, wornOn }: {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Logging failed");
+      celebrate();
       const pieces = data.laundry as LaundryPiece[];
       setWear(pieces.length
         ? { step: "ask", wearId: data.wear.id, pieces, picked: pieces.filter((p) => p.suggested).map((p) => p.id) }
@@ -127,7 +130,7 @@ export function OutfitFeedbackBar({ outfitId, feedback, wornOn }: {
         })}
         <span className="flex-1" />
         {!wear && (
-          <button type="button" onClick={logWear} className="chip gap-1.5 hover:text-ink">
+          <button type="button" onClick={logWear} className="chip gap-1.5 border-accent text-accent hover:bg-accent hover:text-on-accent">
             <TShirt size={15} />{wornToday ? "Wearing it again" : "Wearing this"}
           </button>
         )}
@@ -165,7 +168,7 @@ export function OutfitFeedbackBar({ outfitId, feedback, wornOn }: {
       {wear?.step === "logging" && <p className="text-sm text-muted">Logging…</p>}
 
       {wear?.step === "ask" && (
-        <div className="flex flex-col gap-2.5 rounded-xl bg-bg p-3">
+        <div className="flex flex-col gap-2.5 rounded-xl bg-bg-deep p-3">
           <p className="flex items-center gap-2 text-sm">
             <WashingMachine size={16} className="shrink-0 text-muted" />
             Logged for today. Put these in the laundry after?

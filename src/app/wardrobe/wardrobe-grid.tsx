@@ -50,14 +50,14 @@ export function WardrobeGrid({ items }: { items: GridItem[] }) {
         {shown.map((item) => (
           <li key={item.id}>
             <Link href={`/wardrobe/${item.id}`} className="group flex flex-col gap-2">
-              <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-surface">
+              <div className="relative aspect-[3/4] rounded-2xl bg-surface/60 transition-transform duration-300 group-hover:-rotate-1 group-hover:scale-[1.02]">
                 <Image src={item.image} alt={item.name} fill unoptimized sizes="(min-width: 1024px) 25vw, 50vw"
-                  className={`object-contain p-3 transition-transform duration-300 group-hover:scale-[1.03] ${item.status !== "available" ? "opacity-40" : ""}`} />
+                  className={`cutout object-contain p-4 ${item.status !== "available" ? "opacity-40" : ""}`} />
                 {item.status !== "available" && (
-                  <span className="absolute left-2 top-2 rounded-full bg-bg/90 px-2 py-0.5 text-[11px] capitalize text-muted">{item.status}</span>
+                  <span className="absolute left-2 top-2 rounded-full bg-paper-ink/85 px-2 py-0.5 text-[11px] capitalize text-paper">{item.status}</span>
                 )}
               </div>
-              <span className="text-sm capitalize">{item.name}</span>
+              <span className="text-sm font-medium capitalize">{item.name}</span>
             </Link>
           </li>
         ))}

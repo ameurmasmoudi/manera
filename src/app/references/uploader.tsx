@@ -49,8 +49,8 @@ export function ReferenceUploader() {
   const working = state.name === "working";
   return (
     <div className="flex flex-col gap-3">
-      <label className={`flex cursor-pointer items-center gap-4 rounded-2xl border border-dashed border-line bg-surface p-5 transition-colors hover:border-ink ${working ? "pointer-events-none opacity-60" : ""}`}>
-        <ImageSquare size={28} className="shrink-0 text-muted" />
+      <label className={`flex cursor-pointer items-center gap-4 rounded-2xl border-2 border-dashed border-line bg-surface p-5 transition-colors hover:border-accent ${working ? "pointer-events-none opacity-60" : ""}`}>
+        <ImageSquare size={28} className="shrink-0 text-accent" />
         <span className="flex flex-col">
           <span className="font-medium">{working ? `Reading screenshot ${state.done + 1} of ${state.total}` : "Add screenshots"}</span>
           <span className="text-sm text-muted">One or several at once. Interface clutter is ignored.</span>

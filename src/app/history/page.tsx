@@ -4,6 +4,7 @@ import { connection } from "next/server";
 import { getStore } from "@/lib/store";
 import { toOutfitView } from "@/lib/stylist/outfit-view";
 import { OutfitCard } from "@/components/outfit-card";
+import { Bouton } from "@/components/bouton";
 
 export default function HistoryPage() {
   return (
@@ -32,8 +33,9 @@ async function History() {
   const shown = outfits.filter((o) => !replaced.has(o.id));
   if (shown.length === 0) {
     return (
-      <div className="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-line p-8">
-        <p className="font-medium">No outfits yet.</p>
+      <div className="flex flex-col items-center gap-3 rounded-2xl border border-dashed border-line p-8 text-center">
+        <Bouton size={190} className="-my-6" />
+        <p className="font-display text-xl font-bold">No outfits yet.</p>
         <p className="max-w-md text-sm text-muted">Everything the stylist suggests lands here, so you can rate it after you wear it.</p>
         <Link href="/stylist" className="btn">Ask the stylist</Link>
       </div>
