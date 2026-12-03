@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "Manera",
+    "slug": "manera",
+    "scheme": "manera",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#1f4a38",
+    "android": {
+      "package": "com.manera.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#1f4a38",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "plugins": [
+      "expo-router",
+      "expo-status-bar",
+      "expo-image",
+      "expo-font",
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#1f4a38",
+          "image": "./assets/splash-icon.png",
+          "imageWidth": 180
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "Manera uses the camera to photograph the clothes you add.",
+          "photosPermission": "Manera reads the photos you pick: clothes to add and outfit screenshots.",
+          "microphonePermission": false
+        }
+      ],
+      "onnxruntime-react-native"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}
