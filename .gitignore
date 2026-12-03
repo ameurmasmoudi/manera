@@ -48,3 +48,6 @@ next-env.d.ts
 # evals: embedding cache and run results (local history for comparisons)
 /evals/.cache
 /evals/results
+
+# graphify knowledge graph (local, rebuild with /graphify . --update)
+graphify-out/
