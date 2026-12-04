@@ -8,7 +8,7 @@ import { api, filePart, imagePath, imageSource } from "../../lib/api";
 import { shrinkImage } from "../../lib/image";
 import { useApi } from "../../lib/use-api";
 import type { ApiReference } from "../../lib/types";
-import { BoutonRoamer } from "../../components/bouton-roamer";
+import { useBouton } from "../../components/bouton-roamer";
 import { Bouton } from "../../components/bouton";
 import { Chip, H1, Notice, Spinner, T } from "../../components/ui";
 import { color, font, radius } from "../../theme";
@@ -65,6 +65,8 @@ export default function InspoScreen() {
   refs.forEach((r, i) => cols[i % 2].push(r));
   const working = state.name === "working";
 
+  useBouton(refs.length > 0 ? { stops: ROAM, size: 76 } : null);
+
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
       <ScrollView contentContainerStyle={st.page}
@@ -117,7 +119,6 @@ export default function InspoScreen() {
           ))}
         </View>
       </ScrollView>
-      {refs.length > 0 && <BoutonRoamer stops={ROAM} size={76} />}
     </View>
   );
 }

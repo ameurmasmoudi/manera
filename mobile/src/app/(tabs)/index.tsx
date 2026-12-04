@@ -12,7 +12,7 @@ import { ArrowUp, Check, Plus, Stop, Warning } from "phosphor-react-native";
 import { apiUrl, authHeaders } from "../../lib/api";
 import { useApi } from "../../lib/use-api";
 import type { ApiItem, OutfitFeedback, StylistUIMessage } from "../../lib/types";
-import { BoutonRoamer, type Spot } from "../../components/bouton-roamer";
+import { useBouton, type Spot } from "../../components/bouton-roamer";
 import type { BoutonState } from "../../components/bouton";
 import { OutfitCard, OutfitSkeleton } from "../../components/outfit-card";
 import { Button, Chip, GhostButton, T } from "../../components/ui";
@@ -59,7 +59,7 @@ export default function StylistScreen() {
     return { replaced, agentFeedback };
   }, [messages]);
 
-  // ---- where bouton is: the greeting spot, the middle while working, perched on the new card, or free ----
+  // ---- where bouton is (window px): the greeting spot, the middle while working, perched on the new card, or free ----
   const stage = useRef<HostInstance>(null);
   const hero = useRef<HostInstance>(null);
   const [stageBox, setStageBox] = useState<{ x: number; y: number; w: number; h: number } | null>(null);
@@ -71,7 +71,7 @@ export default function StylistScreen() {
     if (!stage.current || !hero.current) return;
     stage.current.measureInWindow((sx, sy, w, h) => {
       setStageBox({ x: sx, y: sy, w, h });
-      hero.current?.measureInWindow((hx, hy, hw, hh) => setHeroAt({ x: hx - sx + hw / 2, y: hy - sy + hh / 2, size: 240 }));
+      hero.current?.measureInWindow((hx, hy, hw, hh) => setHeroAt({ x: hx + hw / 2, y: hy + hh / 2, size: 240 }));
     });
   };
 
@@ -86,7 +86,7 @@ export default function StylistScreen() {
         view.measureInWindow((cx, cy, cw) => {
           const x = Math.min(w - 50, cx - sx + Math.min(cw, width - 40) - 46);
           const y = Math.max(60, Math.min(h - 160, cy - sy + 8));
-          setPerch({ x, y, size: 96 });
+          setPerch({ x: sx + x, y: sy + y, size: 96 });
         });
       });
     }, 250);
@@ -94,7 +94,7 @@ export default function StylistScreen() {
   }, [dock, lastId, width]);
 
   const thinking = leaving || (busy && dock === "think");
-  const center: Spot | null = stageBox ? { x: stageBox.w / 2, y: stageBox.h * 0.42, size: 230 } : null;
+  const center: Spot | null = stageBox ? { x: stageBox.x + stageBox.w / 2, y: stageBox.y + stageBox.h * 0.42, size: 230 } : null;
   const pin = empty && !leaving ? heroAt : thinking ? center : dock === "present" ? perch : null;
   const roamerState: BoutonState = empty ? (leaving ? "think" : "hey") : dock;
   const say = thinking ? (leaving ? "Digging through your wardrobe" : boutonLine(messages, status)) : null;
@@ -102,6 +102,12 @@ export default function StylistScreen() {
   // The greeting waves for a couple of seconds, then he idles in his spot.
   const [hello, setHello] = useState(true);
   useEffect(() => { const t = setTimeout(() => setHello(false), 2200); return () => clearTimeout(t); }, []);
+
+  // The one bouton (he lives above all the tabs) comes over from wherever he was.
+  useBouton(availableCount !== 0 && (empty ? heroAt : true) ? {
+    stops: ROAM, pin, say, size: 92, ground: empty && !leaving,
+    state: empty && !leaving ? (hello ? "hey" : "idle") : roamerState,
+  } : null);
 
   const scroll = useRef<ScrollViewInstance>(null);
   useEffect(() => { if (!empty) setTimeout(() => scroll.current?.scrollToEnd({ animated: true }), 60); }, [messages, status, empty]);
@@ -175,10 +181,6 @@ export default function StylistScreen() {
         {/* The rest of the screen steps back while he works in the middle. */}
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: color.scrim }, scrimStyle]} />
 
-        {availableCount !== 0 && (empty ? heroAt : true) && (
-          <BoutonRoamer stops={ROAM} pin={pin} say={say} size={92} ground={empty && !leaving}
-            state={empty && !leaving ? (hello ? "hey" : "idle") : roamerState} />
-        )}
 
         <View style={st.composerWrap} pointerEvents="box-none">
           <View style={st.composer}>

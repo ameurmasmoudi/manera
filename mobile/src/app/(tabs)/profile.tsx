@@ -6,7 +6,7 @@ import { CaretRight, MapPin, Sparkle, X } from "phosphor-react-native";
 import { api } from "../../lib/api";
 import { useApi } from "../../lib/use-api";
 import { COLD_OFFSETS, type Profile, type TasteVersion } from "../../lib/types";
-import { BoutonRoamer } from "../../components/bouton-roamer";
+import { useBouton } from "../../components/bouton-roamer";
 import { Button, Chip, Field, H1, IconButton, Label, Notice, Spinner, T } from "../../components/ui";
 import { color, font, radius } from "../../theme";
 
@@ -17,6 +17,8 @@ export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
   const profile = useApi<{ profile: Profile }>("/api/profile");
   const taste = useApi<{ versions: TasteVersion[]; pending: number }>("/api/taste");
+  useBouton({ stops: ROAM, size: 72 });
+
   return (
     <KeyboardAvoidingView style={{ flex: 1, paddingTop: insets.top }} behavior="padding">
       <ScrollView contentContainerStyle={st.page} keyboardShouldPersistTaps="handled">
@@ -26,7 +28,6 @@ export default function ProfileScreen() {
         {!profile.data && !profile.error && <Spinner />}
         {profile.data && <ProfileForm initial={profile.data.profile} />}
       </ScrollView>
-      <BoutonRoamer stops={ROAM} size={72} />
     </KeyboardAvoidingView>
   );
 }

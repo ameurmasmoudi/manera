@@ -4,7 +4,7 @@ import { router } from "expo-router";
 import { useApi } from "../../lib/use-api";
 import type { History } from "../../lib/types";
 import { OutfitCard } from "../../components/outfit-card";
-import { BoutonRoamer } from "../../components/bouton-roamer";
+import { useBouton } from "../../components/bouton-roamer";
 import { Bouton } from "../../components/bouton";
 import { Button, H1, Notice, Spinner, T } from "../../components/ui";
 import { color, font } from "../../theme";
@@ -17,6 +17,8 @@ export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
   const { data, error, loading, reload } = useApi<History>("/api/history");
   const empty = data && data.days.length === 0;
+
+  useBouton(!empty ? { stops: ROAM, size: 80 } : null);
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
@@ -52,7 +54,6 @@ export default function HistoryScreen() {
           </>
         )}
       </ScrollView>
-      {!empty && <BoutonRoamer stops={ROAM} size={80} />}
     </View>
   );
 }

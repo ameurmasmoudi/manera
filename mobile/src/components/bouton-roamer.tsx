@@ -1,6 +1,6 @@
 /* eslint-disable react-hooks/immutability -- Reanimated shared values are mutable by design (`.value = ...` runs the animation). */
-import { useEffect, useRef, useState } from "react";
-import { StyleSheet, Text, View, type LayoutChangeEvent } from "react-native";
+import { createContext, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { StyleSheet, Text, View, type HostInstance, type LayoutChangeEvent } from "react-native";
 import Animated, {
   cancelAnimation, Easing, useAnimatedStyle, useSharedValue, withDecay, withRepeat,
   withSequence, withSpring, withTiming,
@@ -18,44 +18,89 @@ import { color, font } from "../theme";
 const BASE = 240;
 const FLY = Easing.bezier(0.65, 0, 0.35, 1); // glide, no overshoot (same as the web stage)
 
+/** A spot in window coordinates (px), with bouton's size there. */
 export type Spot = { x: number; y: number; size: number };
 
-/**
- * The one bouton of a screen, living on top of it:
- *  - free: roams between the screen's free spots (`stops`, as fractions of the screen) every 7-13 s,
- *    leaning into each flight, with a slow drift so he never sits still;
- *  - pinned: `pin` (px) holds him in one place (the stylist's middle, or the card he perches on);
- *  - draggable any time: powerless against your finger (follows it exactly) but resisting all the way;
- *    let go and he is thrown with your finger's speed, lands, and is dizzy for a moment.
- */
-type RoamerProps = Parameters<typeof Roamer>[0];
-
-/** Hidden tabs stay mounted; their bouton stops entirely (no loops on the UI thread) until the tab is back. */
-export function BoutonRoamer(props: RoamerProps) {
-  return useIsFocused() ? <Roamer {...props} /> : null;
-}
-
-function Roamer({ state = "idle", size = 88, stops, pin = null, say = null, ground = false }: {
+/** What a screen wants from bouton while it is on top. */
+export type BoutonConfig = {
   state?: BoutonState;
   size?: number;
+  /** Free spots to roam between, as fractions of the layer. */
   stops: { x: number; y: number }[];
+  /** Holds him at one spot (window px): the stylist's middle, or the card he perches on. */
   pin?: Spot | null;
   say?: string | null;
   ground?: boolean;
-}) {
+};
+
+type Claim = { id: string; config: BoutonConfig };
+const Ctx = createContext<{ claim: (c: Claim) => void; release: (id: string) => void } | null>(null);
+
+/**
+ * bouton is one character living on a layer above all the tabs, not one per screen:
+ * switching tabs keeps him where he is and only changes what he is doing.
+ *  - free: roams between the screen's free spots every 7-13 s, with a slow drift so he never sits still;
+ *  - pinned: flies to the screen's `pin` from wherever he is;
+ *  - draggable any time: powerless against your finger but resisting all the way; thrown, he lands dizzy.
+ * A screen that wants no bouton (or a hidden tab, or a screen pushed on top) leaves him invisible, in place.
+ */
+export function BoutonLayer({ bottom, children }: { bottom: number; children: ReactNode }) {
+  // `last` keeps him (hidden) where he was when no screen wants him.
+  const [{ current, last }, setHold] = useState<{ current: Claim | null; last: BoutonConfig | null }>({ current: null, last: null });
+  const claim = useCallback((c: Claim) => setHold({ current: c, last: c.config }), []);
+  const release = useCallback((id: string) => setHold((h) => (h.current?.id === id ? { current: null, last: h.last } : h)), []);
+  const config = current?.config ?? last;
+  return (
+    <Ctx.Provider value={{ claim, release }}>
+      {children}
+      <View style={[StyleSheet.absoluteFill, { bottom }]} pointerEvents="box-none">
+        {config && <Roamer {...config} visible={!!current} />}
+      </View>
+    </Ctx.Provider>
+  );
+}
+
+/** A screen asks for bouton while it is focused; `null` means "not here". */
+export function useBouton(config: BoutonConfig | null) {
+  const ctx = useContext(Ctx);
+  const id = useId();
+  const want = useIsFocused() ? config : null;
+  const key = want ? JSON.stringify(want) : null;
+  useEffect(() => {
+    if (!ctx) return;
+    if (want) ctx.claim({ id, config: want });
+    else ctx.release(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  useEffect(() => () => ctx?.release(id), [ctx, id]);
+}
+
+function Roamer({ state = "idle", size = 88, stops, pin: pinWin = null, say = null, ground = false, visible }: BoutonConfig & { visible: boolean }) {
   const [bounds, setBounds] = useState<{ w: number; h: number } | null>(null);
+  const [origin, setOrigin] = useState({ x: 0, y: 0 });
+  const layer = useRef<HostInstance>(null);
   const [mode, setMode] = useState<"free" | "dragged" | "thrown" | "dizzy">("free");
   const [celebrating, setCelebrating] = useState(false);
-  const [stop, setStop] = useState(0);
+  // Which of the current screen's stops he is at; -1 on a new screen's stops until he moves.
+  const [where, setWhere] = useState({ of: stops, n: 0 });
+  const stop = where.of === stops ? where.n : -1;
 
   const x = useSharedValue(-999), y = useSharedValue(-999), scale = useSharedValue(size / BASE);
   const lean = useSharedValue(0), spin = useSharedValue(0), sx = useSharedValue(1), sy = useSharedValue(1);
   const shake = useSharedValue(0), driftX = useSharedValue(0), driftY = useSharedValue(0), driftR = useSharedValue(0);
   const grabX = useSharedValue(0), grabY = useSharedValue(0), landed = useSharedValue(0);
   const velX = useSharedValue(0), velY = useSharedValue(0), active = useSharedValue(false);
+  const opacity = useSharedValue(0);
   const placed = useRef(false);
 
-  const onLayout = (e: LayoutChangeEvent) => setBounds({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
+  const onLayout = (e: LayoutChangeEvent) => {
+    setBounds({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
+    layer.current?.measureInWindow((ox, oy) => setOrigin({ x: ox, y: oy }));
+  };
+  // Pins come in window px; the layer may not start at the window's corner.
+  const pin: Spot | null = pinWin ? { x: pinWin.x - origin.x, y: pinWin.y - origin.y, size: pinWin.size } : null;
+  const pinRef = useRef(pin);
+  useEffect(() => { pinRef.current = pin; });
   // Spots are fractions of the screen, kept clear of the status bar and the edges.
   const top = useSafeAreaInsets().top + size / 2 + 6;
   const toPx = (s: { x: number; y: number }) => {
@@ -63,30 +108,36 @@ function Roamer({ state = "idle", size = 88, stops, pin = null, say = null, grou
     return { x: Math.min(w - m, Math.max(m, s.x * w)), y: Math.min(h - m, Math.max(top, s.y * h)) };
   };
 
-  // First placement: appear on the pin or the first free spot, without flying in.
+  // First placement: appear on the pin or the first free spot, without flying in. After that he only ever moves.
   useEffect(() => {
-    if (!bounds || placed.current) return;
-    const at = pin ?? toPx(stops[0]);
-    x.value = at.x;
-    y.value = at.y;
+    if (!bounds || !visible || placed.current) return;
+    const spot = pin ?? toPx(stops[0]);
+    x.value = spot.x;
+    y.value = spot.y;
     scale.value = (pin?.size ?? size) / BASE;
     placed.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bounds]);
+  }, [bounds, visible]);
 
-  // Pinned spot changed (hero → middle → card): fly there.
+  // Shown and hidden in place: a fade, never a jump.
+  useEffect(() => {
+    opacity.value = withTiming(visible ? 1 : 0, { duration: 250 });
+  }, [visible, opacity]);
+
+  // Pinned spot changed (hero → middle → card, or another screen): fly there from wherever he is.
+  // Unpinned: he stays where he is, takes the screen's size, and is nudged back inside if the space shrank.
   const pinKey = pin ? `${Math.round(pin.x)},${Math.round(pin.y)},${pin.size}` : null;
   useEffect(() => {
-    if (!placed.current || mode === "dragged" || mode === "thrown") return;
-    const at = pin ?? toPx(stops[stop % stops.length]);
-    x.value = withTiming(at.x, { duration: 1100, easing: FLY });
-    y.value = withTiming(at.y, { duration: 1100, easing: FLY });
+    if (!placed.current || !bounds || mode === "dragged" || mode === "thrown") return;
+    const at = pin ?? toPx({ x: x.value / bounds.w, y: y.value / bounds.h });
+    if (at.x !== x.value) x.value = withTiming(at.x, { duration: 1100, easing: FLY });
+    if (at.y !== y.value) y.value = withTiming(at.y, { duration: 1100, easing: FLY });
     scale.value = withTiming((pin?.size ?? size) / BASE, { duration: 1100, easing: FLY });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pinKey, size]);
+  }, [pinKey, size, bounds?.w, bounds?.h]);
 
   // Roaming: when free and not pinned, a new spot every 7-13 s.
-  const roaming = !pin && mode === "free" && (state === "idle" || state === "present") && !!bounds;
+  const roaming = visible && !pin && mode === "free" && (state === "idle" || state === "present") && !!bounds;
   useEffect(() => {
     if (!roaming || stops.length < 2) return;
     const t = setTimeout(() => {
@@ -98,14 +149,16 @@ function Roamer({ state = "idle", size = 88, stops, pin = null, say = null, grou
       x.value = withTiming(at.x + jitter(), { duration: 2200, easing: Easing.bezier(0.45, 0, 0.25, 1) });
       y.value = withTiming(at.y + jitter(), { duration: 2200, easing: Easing.bezier(0.45, 0, 0.25, 1) });
       lean.value = withSequence(withTiming(12 * dir, { duration: 660 }), withTiming(12 * dir, { duration: 880 }), withTiming(0, { duration: 660 }));
-      setStop(next);
+      setWhere({ of: stops, n: next });
     }, 7000 + Math.random() * 6000);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [roaming, stop]);
+  }, [roaming, stop, stops]);
 
   // Drift: a slow wander on top of everything, new random targets each lap so it never reads as a loop.
+  // Paused while hidden, so nothing loops on the UI thread for an invisible bouton.
   useEffect(() => {
+    if (!visible) return;
     const r = () => Math.random() * 2 - 1;
     const lap = () => withSequence(
       withTiming(r() * 14, { duration: 2600 + Math.random() * 1200, easing: Easing.inOut(Easing.sin) }),
@@ -116,7 +169,7 @@ function Roamer({ state = "idle", size = 88, stops, pin = null, say = null, grou
     driftY.value = withRepeat(withSequence(withTiming(-10 - Math.random() * 12, { duration: 3100 }), withTiming(-4, { duration: 2900 }), withTiming(0, { duration: 3300 })), -1, false);
     driftR.value = withRepeat(withSequence(withTiming(-3, { duration: 2700 }), withTiming(3, { duration: 3300 }), withTiming(0, { duration: 2500 })), -1, false);
     return () => [driftX, driftY, driftR].forEach(cancelAnimation);
-  }, [driftX, driftY, driftR]);
+  }, [visible, driftX, driftY, driftR]);
 
   // Liked or wore an outfit somewhere on the screen: a happy hop.
   useEffect(() => onCelebrate(() => {
@@ -135,9 +188,10 @@ function Roamer({ state = "idle", size = 88, stops, pin = null, say = null, grou
     setTimeout(() => {
       setMode("free");
       // Pinned (the stylist is working): wander back to his spot once he has recovered.
-      if (pin) {
-        x.value = withTiming(pin.x, { duration: 1100, easing: FLY });
-        y.value = withTiming(pin.y, { duration: 1100, easing: FLY });
+      const p = pinRef.current;
+      if (p) {
+        x.value = withTiming(p.x, { duration: 1100, easing: FLY });
+        y.value = withTiming(p.y, { duration: 1100, easing: FLY });
       }
     }, 1400);
   };
@@ -207,7 +261,7 @@ function Roamer({ state = "idle", size = 88, stops, pin = null, say = null, grou
     },
   });
 
-  const anchorStyle = useAnimatedStyle(() => ({ transform: [{ translateX: x.value }, { translateY: y.value }] }));
+  const anchorStyle = useAnimatedStyle(() => ({ opacity: opacity.value, transform: [{ translateX: x.value }, { translateY: y.value }] }));
   const bodyStyle = useAnimatedStyle(() => ({
     transform: [
       { translateX: driftX.value * (mode === "free" ? 1 : 0) + shake.value * 3 },
@@ -227,15 +281,15 @@ function Roamer({ state = "idle", size = 88, stops, pin = null, say = null, grou
     mode === "dragged" ? "dragged" : mode === "dizzy" ? "dizzy" : celebrating ? "approved" : mode === "thrown" ? "idle" : state;
 
   return (
-    <View style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={onLayout}>
+    <View ref={layer} style={StyleSheet.absoluteFill} pointerEvents="box-none" onLayout={onLayout}>
       {bounds && (
-        <Animated.View style={[styles.anchor, anchorStyle]} pointerEvents="box-none">
+        <Animated.View style={[styles.anchor, anchorStyle]} pointerEvents={visible ? "box-none" : "none"}>
           <GestureDetector gesture={pan}>
             <Animated.View style={[styles.body, bodyStyle]}>
               <Bouton state={shown} size={BASE} ground={ground && mode === "free"} />
             </Animated.View>
           </GestureDetector>
-          {say && mode === "free" && (
+          {say && visible && mode === "free" && (
             <Animated.View style={[styles.sayWrap, sayStyle]} pointerEvents="none">
               <Text style={styles.say}>{say}</Text>
             </Animated.View>

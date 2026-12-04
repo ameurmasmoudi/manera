@@ -62,7 +62,7 @@ npm run lint
 | `src/app/add.tsx` | Add an item: photo → cut-out → Gemini tags → review |
 | `src/app/taste.tsx` | Your taste (opened from Profile) |
 | `src/components/bouton.tsx` | bouton's rig, all states, on Reanimated + SVG |
-| `src/components/bouton-roamer.tsx` | The screen's bouton: roaming, pinned spots, drag → throw → dizzy |
+| `src/components/bouton-roamer.tsx` | The one bouton, on a layer above all the tabs (`BoutonLayer`); screens ask for him with `useBouton`: roaming, pinned spots, drag → throw → dizzy |
 | `src/lib/api.ts` | Backend calls with the key |
 | `src/lib/image.ts` | Shrink, background removal (RMBG-1.4 on ONNX Runtime), white copy for Gemini |
 | `src/lib/types.ts` | Types from the backend, plus the few value lists the UI needs |

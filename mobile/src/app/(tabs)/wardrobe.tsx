@@ -7,7 +7,7 @@ import { Camera, CaretRight, Images, MagicWand, MagnifyingGlass, Plus, WashingMa
 import { api, imagePath, imageSource } from "../../lib/api";
 import { useApi } from "../../lib/use-api";
 import { itemName, type ApiItem } from "../../lib/types";
-import { BoutonRoamer } from "../../components/bouton-roamer";
+import { useBouton } from "../../components/bouton-roamer";
 import { Bouton } from "../../components/bouton";
 import { Button, Chip, Field, H1, IconButton, Notice, Spinner, T } from "../../components/ui";
 import { color, font, radius } from "../../theme";
@@ -39,6 +39,9 @@ export default function WardrobeScreen() {
     setBusy(true);
     try { await api("/api/items/laundry-done", { method: "POST" }); await reload(); } finally { setBusy(false); }
   }
+
+  // One bouton at a time: the add menu has its own.
+  useBouton(items.length > 0 && !menu ? { stops: ROAM, size: 76 } : null);
 
   return (
     <View style={{ flex: 1, paddingTop: insets.top }}>
@@ -107,9 +110,6 @@ export default function WardrobeScreen() {
         )}
         <View style={{ height: 70 }} />
       </ScrollView>
-
-      {/* One bouton at a time: the add menu has its own. */}
-      {items.length > 0 && !menu && <BoutonRoamer stops={ROAM} size={76} />}
 
       {items.length > 0 && (
         <Button label="Add item" icon={<Plus size={18} color={color.onAccent} weight="bold" />} onPress={() => setMenu(true)} style={st.fab} />
